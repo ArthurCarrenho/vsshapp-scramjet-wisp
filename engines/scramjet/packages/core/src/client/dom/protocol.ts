@@ -34,14 +34,14 @@ export default function (client: ScramjetClient) {
 			throw falha(`The url provided ('${endereco}') does not contain '%s'.`, "SyntaxError");
 		let resolvido: URL;
 		try {
-			resolvido = new _URL(endereco.replace("%s", ""), client.url.href);
+			resolvido = new _URL(endereco.replace("%s", ""), client.urlInterna.href);
 		} catch {
 			throw falha(
-				`The custom handler URL created by removing '%s' and prepending '${client.url.href}' is invalid.`,
+				`The custom handler URL created by removing '%s' and prepending '${client.urlInterna.href}' is invalid.`,
 				"SyntaxError"
 			);
 		}
-		if (resolvido.origin !== client.url.origin)
+		if (resolvido.origin !== client.urlInterna.origin)
 			throw falha("Can only register custom handler in the document's origin.", "SecurityError");
 	};
 	client.Proxy("Navigator.prototype.registerProtocolHandler", {

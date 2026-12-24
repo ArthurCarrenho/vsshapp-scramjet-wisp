@@ -74,7 +74,7 @@ let makeAllPackagesExternalPlugin = {
 build({
   bundle: true,
   format: "esm",
-  entryPoints: [`./src/main.ts`],
+  entryPoints: [`./src/index.ts`],
   outfile: `./dist/index.mjs`,
   plugins: [wasmPlugin],
   external: ["fs", "path"],
@@ -84,7 +84,7 @@ build({
 await build({
   bundle: true,
   format: "cjs",
-  entryPoints: { index: './src/main.ts' },
+  entryPoints: { index: './src/index.ts' },
   outdir: `./dist/`,
   external: ["fs", "path"],
   logLevel: "info",
@@ -97,8 +97,6 @@ await build({
     })
   ]
 })
-
-fs.renameSync('./dist/main.d.ts', './dist/index.d.ts')
 
 // vssh fork: o wasm do libcurl viaja ao lado do bundle, e o transporte o acha pelo endereço do
 // próprio script (o `WASM_PADRAO` de src/main.ts). O backend do app serve `dist/` inteiro.

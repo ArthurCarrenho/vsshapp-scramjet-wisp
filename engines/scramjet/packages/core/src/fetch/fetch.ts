@@ -177,9 +177,9 @@ export async function doHandleFetch(
 	}
 
 	if (response.body && !isRedirect(response)) {
-		const tamanho = medirCorpo(response);
-		responseBody = await rewriteBody(handler, request, parsed, response);
-		marcarRede(responseHeaders, response, tamanho(), parsed.meta.origin.origin, reiniciou);
+		const medida = medirCorpo(response);
+		responseBody = await rewriteBody(handler, request, parsed, response, medida);
+		marcarRede(responseHeaders, response, medida.tamanho, parsed.meta.origin.origin, reiniciou);
 
 		// After rewriting HTML, the body is a JS string which will be encoded as
 		// UTF-8 by the Response constructor. Normalize the Content-Type charset so
@@ -359,20 +359,22 @@ async function handleCookies(
 // dele deixa a página ver os detalhes; o cliente (ver
 // `client/dom/performance.ts`) a tira da lista e responde com esses números.
 
-function medirCorpo(response: BareResponse): () => number | null {
-	let tamanho: number | null = null;
+export type MedidaDoCorpo = { tamanho: number | null };
+
+function medirCorpo(response: BareResponse): MedidaDoCorpo {
+	const medida: MedidaDoCorpo = { tamanho: null };
 	try {
 		const ler = response.arrayBuffer.bind(response);
 		response.arrayBuffer = async () => {
 			const corpo = await ler();
-			tamanho = corpo.byteLength;
+			medida.tamanho = corpo.byteLength;
 
 			return corpo;
 		};
 		response.text = async () => new TextDecoder().decode(await response.arrayBuffer());
 	} catch {}
 
-	return () => tamanho;
+	return medida;
 }
 
 function marcarRede(

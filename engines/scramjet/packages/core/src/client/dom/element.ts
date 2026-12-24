@@ -11,9 +11,9 @@ import {
 } from "@/shared/snapshot";
 import { base64Decode, bytesToBase64 } from "@/shared/util";
 import { rewriteCss, unrewriteCss } from "@rewriters/css";
-import { rewriteHtml, rewriteImportMap, unrewriteHtml } from "@rewriters/html";
+import { atributoReescrito, regraDoAtributo, rewriteFragmento, rewriteImportMap, unrewriteHtml } from "@rewriters/html";
 import { rewriteJs } from "@rewriters/js";
-import { rewriteBlob, unrewriteUrl } from "@rewriters/url";
+import { rewriteBlob } from "@rewriters/url";
 import { SCRAMJETCLIENT } from "@/symbols";
 import { ScramjetClient } from "@client/index";
 import {
@@ -23,7 +23,7 @@ import {
 	isScriptType,
 } from "@/shared/mime";
 import { ForeignContext } from "@/shared/rewriters/html";
-import { comoOriginal } from "@/shared/confiavel";
+import { comoOriginal, type TipoConfiavel } from "@/shared/confiavel";
 import { vistaDe } from "@client/janela-cruzada";
 import { allowNativo } from "@/shared/permissoes";
 import { trocarRapida } from "@client/shared/troca-rapida";
@@ -58,18 +58,6 @@ export function insideForeignContext(
 }
 
 const temEnderecoCss = (v: string) => v.indexOf("url(") >= 0 || v.indexOf("URL(") >= 0 || /@import/i.test(v);
-
-// A regra de `htmlRules` que reescreve o atributo `nome` num elemento `tag`, ou nenhuma.
-function regraDoAtributo(nome: string, tag: string) {
-	const chave = nome.toLowerCase();
-
-	return htmlRules.find((rule) => {
-		const r = rule[chave];
-		if (!r || typeof r === "function") return false;
-
-		return r === "*" || r.includes(tag);
-	});
-}
 
 // O `<script>` de HTML e o de SVG rodam o texto que levam, e o motor reescreve os dois.
 function ehScript(client: ScramjetClient, element: unknown): boolean {
@@ -110,6 +98,22 @@ function scriptBlockTypeForElement(
 	return getScriptBlockTypeString(type, language, hasType, hasLanguage);
 }
 
+/**
+ * O tipo que o navegador exige do valor de um atributo num documento com Trusted Types, e o nome que
+ * ele passa à política padrão.
+ */
+function sinkDoAtributo(tagName: string, name: string): [TipoConfiavel, string] | null {
+	name = name.toLowerCase();
+	if (tagName === "script" && name === "src") return ["TrustedScriptURL", "HTMLScriptElement src"];
+	if (tagName === "script" && (name === "href" || name === "xlink:href"))
+		return ["TrustedScriptURL", "SVGScriptElement href"];
+	if (tagName === "iframe" && name === "srcdoc") return ["TrustedHTML", "HTMLIFrameElement srcdoc"];
+	// Um nome com regra que começa com `on` é um atributo de evento.
+	if (name.startsWith("on")) return ["TrustedScript", `Element ${name}`];
+
+	return null;
+}
+
 // TODO: this is pretty bad. really this whole file sucks
 function collectAttributeMap(
 	client: ScramjetClient,
@@ -148,7 +152,7 @@ function enderecoDoSite(client: ScramjetClient, nativo: string): string {
 		}
 	}
 
-	return unrewriteUrl(nativo, client.context);
+	return client.unrewriteUrl(nativo);
 }
 
 export default function (client: ScramjetClient, self: typeof window) {
@@ -300,7 +304,7 @@ export default function (client: ScramjetClient, self: typeof window) {
 					const href = desc.get.call(ctx.this);
 					if (!href) return href;
 
-					const url = new URL(unrewriteUrl(href, client.context));
+					const url = new URL(client.unrewriteUrl(href));
 
 					return url[prop];
 				},
@@ -313,7 +317,7 @@ export default function (client: ScramjetClient, self: typeof window) {
 					if (!href) return;
 					let url: URL;
 					try {
-						url = new _URL(unrewriteUrl(href, client.context));
+						url = new _URL(client.unrewriteUrl(href));
 					} catch {
 						return;
 					}
@@ -347,10 +351,10 @@ export default function (client: ScramjetClient, self: typeof window) {
 
 			if (base) {
 				const href = base.getAttribute("href") || base.href;
-				if (href) return new URL(href, client.url.href).href;
+				if (href) return new URL(href, client.urlInterna.href).href;
 			}
 
-			return client.url.href;
+			return client.urlInterna.href;
 		},
 		set() {
 			return false;
@@ -359,13 +363,17 @@ export default function (client: ScramjetClient, self: typeof window) {
 
 	client.Proxy("Element.prototype.getAttribute", {
 		apply(ctx) {
-			const [name] = ctx.args;
+			// Sem argumento, o erro que a página recebe é o do Chrome.
+			if ((ctx.args as unknown[]).length === 0) return;
+			const name = String(ctx.args[0]);
+			ctx.args[0] = name;
 
 			if (name.startsWith("scramjet-attr")) {
 				return ctx.return(null);
 			}
 
 			if (
+				atributoReescrito(name) &&
 				client.natives.call(
 					"Element.prototype.hasAttribute",
 					ctx.this,
@@ -411,6 +419,7 @@ export default function (client: ScramjetClient, self: typeof window) {
 			// Ela vai a ele como veio, e o erro que a página recebe é o do Chrome.
 			if (ctx.args.length < 2 || !client.box.instanceof(ctx.this, "Element")) return;
 			let [name, value] = ctx.args;
+			const original = value;
 			const tagName = ctx.this.tagName.toLowerCase();
 
 			// setAttribute() stringifies its arguments, so callers are free to pass a non-string
@@ -421,22 +430,25 @@ export default function (client: ScramjetClient, self: typeof window) {
 			if (value != null) value = String(value);
 			ctx.args[1] = value;
 
-			const ruleList = htmlRules.find((rule) => {
-				const r = rule[name.toLowerCase()];
-				if (!r) return false;
-				if (r === "*") return true;
-				if (typeof r === "function") return false; // this can't happen but ts
-
-				return r.includes(tagName);
-			});
+			const ruleList = regraDoAtributo(name, tagName);
 
 			if (ruleList) {
-				const ret = ruleList.fn(
-					value,
-					client.context,
-					client.meta,
-					ruleList.fn.length > 3 ? collectAttributeMap(client, ctx.this, name, value) : undefined,
-				);
+				const reescrever = (texto: string) => {
+					value = texto;
+
+					return ruleList.fn(
+						texto,
+						client.context,
+						client.meta,
+						ruleList.fn.length > 3 ? collectAttributeMap(client, ctx.this, name, texto) : undefined,
+					);
+				};
+				// O valor que o site criou com a política dele segue com o tipo, e o do YouTube é um
+				// desses: sem o tipo, o navegador recusa o `src` do script, e a página fica em branco.
+				const sink = sinkDoAtributo(tagName, name);
+				const ret = sink
+					? comoOriginal(client, sink[0], original, reescrever, sink[1])
+					: reescrever(value);
 				if (ret == null) {
 					client.natives.call(
 						"Element.prototype.removeAttribute",
@@ -479,14 +491,7 @@ export default function (client: ScramjetClient, self: typeof window) {
 			const value = attr.value;
 			const tagName = ctx.this.tagName.toLowerCase();
 
-			const ruleList = htmlRules.find((rule) => {
-				const r = rule[name.toLowerCase()];
-				if (!r) return false;
-				if (r === "*") return true;
-				if (typeof r === "function") return false;
-
-				return r.includes(tagName);
-			});
+			const ruleList = regraDoAtributo(name, tagName);
 
 			if (ruleList) {
 				const ret = ruleList.fn(
@@ -528,24 +533,27 @@ export default function (client: ScramjetClient, self: typeof window) {
 		apply(ctx) {
 			// TODO: this could leak by like calling stringify twice or some dumb shit lol
 			const name = String(ctx.args[1]);
-			const value = String(ctx.args[2]);
+			const original = ctx.args[2];
+			let value = String(original);
+			const tagName = ctx.this.tagName.toLowerCase();
 
-			const ruleList = htmlRules.find((rule) => {
-				const r = rule[String(name).toLowerCase()];
-				if (!r) return false;
-				if (r === "*") return true;
-				if (typeof r === "function") return false; // this can't happen but ts
-
-				return r.includes(ctx.this.tagName.toLowerCase());
-			});
+			const ruleList = regraDoAtributo(name, tagName);
 
 			if (ruleList) {
-				ctx.args[2] = ruleList.fn(
-					value,
-					client.context,
-					client.meta,
-					ruleList.fn.length > 3 ? collectAttributeMap(client, ctx.this, name, value) : undefined,
-				);
+				const reescrever = (texto: string) => {
+					value = texto;
+
+					return ruleList.fn(
+						texto,
+						client.context,
+						client.meta,
+						ruleList.fn.length > 3 ? collectAttributeMap(client, ctx.this, name, texto) : undefined,
+					);
+				};
+				const sink = sinkDoAtributo(tagName, name);
+				ctx.args[2] = sink
+					? comoOriginal(client, sink[0], original, reescrever, sink[1])
+					: reescrever(value);
 				client.natives.call(
 					"Element.prototype.setAttribute",
 					ctx.this,
@@ -566,7 +574,7 @@ export default function (client: ScramjetClient, self: typeof window) {
 				if (escrito !== null) return escrito;
 			} catch {}
 
-			return unrewriteUrl(href, client.context);
+			return client.unrewriteUrl(href);
 		},
 		set(ctx, val: string) {
 			const texto = String(val);
@@ -580,7 +588,7 @@ export default function (client: ScramjetClient, self: typeof window) {
 			const href = ctx.get() as string;
 			if (!href) return href;
 
-			return unrewriteUrl(href, client.context);
+			return client.unrewriteUrl(href);
 		},
 		// it has no setter
 	});
@@ -640,10 +648,10 @@ export default function (client: ScramjetClient, self: typeof window) {
 					return rewriteCss(html, client.context, client.meta);
 				}
 				try {
-					return rewriteHtml(html, client.context, client.meta, {
+					return rewriteFragmento(html, client.context, client.meta, {
 						loadScripts: false,
 						inline: true,
-						source: client.url.href,
+						source: client.urlInterna.href,
 						apisource: "set Element.prototype.innerHTML",
 						foreignContext: foreignContextForElement(client, ctx.this),
 					});
@@ -757,6 +765,10 @@ export default function (client: ScramjetClient, self: typeof window) {
 	const comScriptsOriginais = (element: Element, text: string) => {
 		let scripts: ArrayLike<Element>;
 		try {
+			// A coleção por nome de tag é do navegador, que guarda a contagem enquanto a árvore não
+			// muda; o seletor percorre a árvore inteira a cada leitura.
+			if (client.natives.call("Element.prototype.getElementsByTagName", element, "script").length === 0)
+				return text;
 			scripts = client.natives.call(
 				"Element.prototype.querySelectorAll",
 				element,
@@ -852,10 +864,10 @@ export default function (client: ScramjetClient, self: typeof window) {
 					"TrustedHTML",
 					value,
 					(html) =>
-						rewriteHtml(html, client.context, client.meta, {
+						rewriteFragmento(html, client.context, client.meta, {
 							loadScripts: false,
 							inline: true,
-							source: client.url.href,
+							source: client.urlInterna.href,
 							apisource: "set Element.prototype.outerHTML",
 							foreignContext: insideForeignContext(client, ctx.this),
 						}),
@@ -871,10 +883,10 @@ export default function (client: ScramjetClient, self: typeof window) {
 	client.Proxy("Element.prototype.setHTMLUnsafe", {
 		apply(ctx) {
 			const html = String(ctx.args[0]);
-			ctx.args[0] = rewriteHtml(html, client.context, client.meta, {
+			ctx.args[0] = rewriteFragmento(html, client.context, client.meta, {
 				loadScripts: false,
 				inline: true,
-				source: client.url.href,
+				source: client.urlInterna.href,
 				apisource: "set Element.prototype.setHTMLUnsafe",
 				foreignContext: foreignContextForElement(client, ctx.this),
 			});
@@ -884,10 +896,10 @@ export default function (client: ScramjetClient, self: typeof window) {
 	// vssh fork: o `innerHTML` e o `setHTMLUnsafe` de um shadow root são outros acessores, do
 	// `ShadowRoot`, e o HTML que o site põe ali passa pelo mesmo reescritor do `Element`.
 	const htmlDoShadow = (html: string, apisource: string) =>
-		rewriteHtml(html, client.context, client.meta, {
+		rewriteFragmento(html, client.context, client.meta, {
 			loadScripts: false,
 			inline: true,
-			source: client.url.href,
+			source: client.urlInterna.href,
 			apisource,
 		});
 	client.Trap("ShadowRoot.prototype.innerHTML", {
@@ -1080,10 +1092,10 @@ export default function (client: ScramjetClient, self: typeof window) {
 				"TrustedHTML",
 				ctx.args[1],
 				(html) =>
-					rewriteHtml(html, client.context, client.meta, {
+					rewriteFragmento(html, client.context, client.meta, {
 						loadScripts: false,
 						inline: true,
-						source: client.url.href,
+						source: client.urlInterna.href,
 						apisource: "set Element.prototype.insertAdjacentHTML",
 						foreignContext: foreignContextForElement(client, ctx.this),
 					}),
@@ -1385,7 +1397,7 @@ export default function (client: ScramjetClient, self: typeof window) {
 		apply(ctx) {
 			const href = ctx.call();
 			if (!href) return href;
-			return ctx.return(unrewriteUrl(href, client.context));
+			return ctx.return(client.unrewriteUrl(href));
 		},
 	});
 
@@ -1461,14 +1473,20 @@ export default function (client: ScramjetClient, self: typeof window) {
 
 	client.Proxy("DOMParser.prototype.parseFromString", {
 		apply(ctx) {
+			// O navegador recusa um símbolo com o erro dele.
+			if (typeof ctx.args[1] === "symbol") return;
 			const html = String(ctx.args[0]);
+			// O tipo se converte uma vez: um objeto cujo texto muda entre duas leituras escolheria um
+			// analisador aqui e outro no navegador.
 			const mime = String(ctx.args[1]);
+			ctx.args[0] = html;
+			ctx.args[1] = mime;
 			// TODO: what do we do if it's xml/svg?
 			if (!isHtmlMimeType(mime)) return;
-			ctx.args[0] = rewriteHtml(html, client.context, client.meta, {
+			ctx.args[0] = rewriteFragmento(html, client.context, client.meta, {
 				loadScripts: false,
 				inline: true,
-				source: client.url.href,
+				source: client.urlInterna.href,
 				apisource: "DOMParser.prototype.parseFromString",
 			});
 		},

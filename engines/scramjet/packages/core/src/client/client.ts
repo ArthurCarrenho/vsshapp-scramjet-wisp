@@ -844,22 +844,22 @@ return { apply, construct };
 					return applyFn(ctx.fn, ctx.this, ctx.args);
 				}
 
-				const pst = Error.prepareStackTrace;
-
-				// eslint-disable-next-line @typescript-eslint/no-this-alias
-				const client = this;
-				Error.prepareStackTrace = function (err, s) {
-					if (
-						s[0].getFileName() &&
-						!s[0].getFileName().startsWith(client.context.prefix.href)
-					) {
-						return { stack: err.stack };
-					}
-				};
-
 				try {
 					handler.apply(ctx);
 				} catch (err) {
+					// vssh fork: o V8 monta a pilha na primeira leitura do `stack`, e o formatador só
+					// entra quando há erro. Trocá-lo a cada chamada custava mais que o hook.
+					const pst = Error.prepareStackTrace;
+					// eslint-disable-next-line @typescript-eslint/no-this-alias
+					const client = this;
+					Error.prepareStackTrace = function (err, s) {
+						if (
+							s[0].getFileName() &&
+							!s[0].getFileName().startsWith(client.context.prefix.href)
+						) {
+							return { stack: err.stack };
+						}
+					};
 					if (this.box.instanceof(err, "Error")) {
 						if (this.box.instanceof(err.stack, "Object")) {
 							//i'm not going to explain this
@@ -878,9 +878,8 @@ return { apply, construct };
 						Error.prepareStackTrace = pst;
 						throw err;
 					}
+					Error.prepareStackTrace = pst;
 				}
-
-				Error.prepareStackTrace = pst;
 
 				if (earlyreturn) {
 					return returnValue;
@@ -1046,8 +1045,21 @@ return { apply, construct };
 		return rewriteUrl(url, this.context, this.meta, options);
 	}
 
+	// vssh fork: os últimos endereços desfeitos. O `href` de um link e o `src` de uma imagem são lidos
+	// em laço, e a resposta depende só do endereço. Um endereço longo (`data:`) não fica guardado.
+	private enderecosDesfeitos = new _Map<string, string>([]);
+
 	unrewriteUrl(url: string | URL): string {
-		return unrewriteUrl(url, this.context);
+		const texto = String(url);
+		if (texto.length > 2048) return unrewriteUrl(texto, this.context);
+		let desfeito = this.enderecosDesfeitos.get(texto);
+		if (desfeito === undefined) {
+			desfeito = unrewriteUrl(texto, this.context);
+			if (this.enderecosDesfeitos.size >= 512) this.enderecosDesfeitos.clear();
+			this.enderecosDesfeitos.set(texto, desfeito);
+		}
+
+		return desfeito;
 	}
 
 	flagEnabled(flag: keyof ScramjetConfig["flags"]): boolean {

@@ -459,7 +459,7 @@ async function runTestOnHarness(
 	watchPage: (otherPage: Page) => () => void,
 	test: Test,
 	serverResult: Promise<TestResult> | null,
-	timeout: number = 30000
+	timeout: number = Number(process.env.RUNWAY_TIMEOUT ?? 30000)
 ): Promise<TestResult> {
 	// Must happen before this test arms the page, so that anything the previous
 	// document emits on the way out isn't charged to this test.
@@ -797,7 +797,7 @@ async function main() {
 		try {
 			await page.waitForFunction(
 				() => typeof (window as any).__runwayNavigate === "function",
-				{ timeout: 30000 }
+				{ timeout: Number(process.env.RUNWAY_TIMEOUT ?? 30000) }
 			);
 		} catch {
 			const statusText = await page.evaluate(() => {

@@ -156,7 +156,7 @@ export function cspRecusa(
 ): boolean {
 	let alvo: URL;
 	try {
-		alvo = new _URL(url, client.url.href);
+		alvo = new _URL(url, client.urlInterna.href);
 	} catch {
 		return false;
 	}
@@ -185,7 +185,7 @@ export function enderecoDeConexao(
 ): string {
 	if (cspRecusa(client, "connect-src", url)) {
 		try {
-			return new _URL(url, client.url.href).href;
+			return new _URL(url, client.urlInterna.href).href;
 		} catch {}
 	}
 

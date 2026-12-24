@@ -2,10 +2,10 @@ import { ScramjetClient } from "@client/index";
 
 export default function (client: ScramjetClient, self: Self) {
 	const gravar = (value: string) => {
-		client.context.cookieJar.setCookies(value, client.url);
+		client.context.cookieJar.setCookies(value, client.urlInterna);
 		client.init.sendSetCookie([
 			{
-				url: client.url,
+				url: client.urlInterna,
 				cookie: value,
 			},
 		]);
@@ -13,7 +13,7 @@ export default function (client: ScramjetClient, self: Self) {
 
 	client.Trap("Document.prototype.cookie", {
 		get() {
-			return client.context.cookieJar.getCookies(client.url, true);
+			return client.context.cookieJar.getCookies(client.urlInterna, true);
 		},
 		set(ctx, value: string) {
 			gravar(value);
@@ -31,7 +31,7 @@ export default function (client: ScramjetClient, self: Self) {
 	if (typeof (self as any).CookieStore !== "function") return;
 
 	const lista = (): { name: string; value: string }[] => {
-		const texto = client.context.cookieJar.getCookies(client.url, true);
+		const texto = client.context.cookieJar.getCookies(client.urlInterna, true);
 		if (!texto) return [];
 		return texto.split("; ").map((par) => {
 			const i = par.indexOf("=");

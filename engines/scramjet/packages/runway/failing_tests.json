@@ -1,7 +1,12 @@
 {
 	"tests": [
+		"cookies-twitter",
 		"escapes-xslt-transformtodocument-img-onerror",
 		"escapes-xslt-transformtofragment-img-onerror",
+		"fastpath-hardening-regexp-input-after-outerhtml",
+		"fastpath-hardening-regexp-statics-after-rewriting-innerhtml",
+		"hot-apis-same-script-in-two-frames",
+		"hot-apis-timer-string-in-two-frames",
 		"longtail-api-svgdocument-embed-blob",
 		"longtail-api-svgdocument-object-blob",
 		"longtail-api-typed-om-custom-property-readback",
@@ -9,6 +14,7 @@
 		"unsafeprops-frozen-strict-assign",
 		"unsafeprops-null-prototype",
 		"unsafeprops-super",
+		"websocketstream-sanity",
 		"wpt-fetch-metadata-generated-audioworklet-https-sub-html",
 		"wpt-fetch-metadata-generated-element-a-https-sub-html",
 		"wpt-fetch-metadata-generated-element-a-sub-html",
@@ -71,8 +77,6 @@
 		"wpt-fetch-metadata-generated-worker-dedicated-importscripts-https-sub-html",
 		"wpt-fetch-metadata-generated-worker-dedicated-importscripts-sub-html",
 		"wpt-referrer-policy-generic-inheritance-iframe-inheritance-about-blank-html",
-		"wpt-referrer-policy-generic-inheritance-iframe-inheritance-srcdoc-html",
-		"cookies-twitter",
-		"websocketstream-sanity"
+		"wpt-referrer-policy-generic-inheritance-iframe-inheritance-srcdoc-html"
 	]
 }

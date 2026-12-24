@@ -38,7 +38,7 @@ export default function (client: ScramjetClient, self: GlobalThis) {
 	client.Proxy("WebSocket", {
 		construct(ctx) {
 			// websockets can take relative URLs
-			let rawurl = new _URL(ctx.args[0], client.url.href);
+			let rawurl = new _URL(ctx.args[0], client.urlInterna.href);
 			if (rawurl.protocol === "http:") {
 				rawurl = new _URL(
 					"ws:" + rawurl.href.substring(rawurl.protocol.length)
@@ -71,7 +71,7 @@ export default function (client: ScramjetClient, self: GlobalThis) {
 
 			const barews = client.bare.createWebSocket(url, ctx.args[1], [
 				["User-Agent", self.navigator.userAgent],
-				["Origin", client.url.origin],
+				["Origin", client.urlInterna.origin],
 				["Cookie", client.context.cookieJar.getCookies(client.url, false)],
 			]);
 
@@ -282,7 +282,7 @@ export default function (client: ScramjetClient, self: GlobalThis) {
 
 			const barews = client.bare.createWebSocket(ctx.args[0], ctx.args[1], [
 				["User-Agent", self.navigator.userAgent],
-				["Origin", client.url.origin],
+				["Origin", client.urlInterna.origin],
 			]);
 			ctx.args[1]?.signal.addEventListener("abort", () => {
 				barews.close(1000, "");

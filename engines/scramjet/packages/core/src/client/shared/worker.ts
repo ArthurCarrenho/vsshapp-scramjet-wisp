@@ -17,7 +17,7 @@ export default function (client: ScramjetClient, _self: GlobalThis) {
 		const t = texto.trim();
 		let url: URL;
 		try {
-			url = new URL(t, client.url.href);
+			url = new URL(t, client.urlInterna.href);
 		} catch {
 			return null;
 		}
@@ -97,11 +97,11 @@ export default function (client: ScramjetClient, _self: GlobalThis) {
 			);
 
 			if (ctx.args[1] && typeof ctx.args[1] === "string")
-				ctx.args[1] = `${client.url.origin}@${ctx.args[1]}`;
+				ctx.args[1] = `${client.urlInterna.origin}@${ctx.args[1]}`;
 
 			if (ctx.args[1] && typeof ctx.args[1] === "object") {
 				if (ctx.args[1].name) {
-					ctx.args[1].name = `${client.url.origin}@${ctx.args[1].name}`;
+					ctx.args[1].name = `${client.urlInterna.origin}@${ctx.args[1].name}`;
 				}
 			}
 

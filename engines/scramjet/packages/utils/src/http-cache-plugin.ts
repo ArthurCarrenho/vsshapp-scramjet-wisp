@@ -20,7 +20,7 @@
 // Implementation aims for RFC 9111 (HTTP caching) compliance for a
 // PRIVATE cache (browser-local, single-user):
 //
-//   - Only GET / HEAD are cached.
+//   - Only GET responses are stored; they answer GET and HEAD.
 //   - Cacheable status codes per RFC 9110 §15.1: 200 203 204 300 301 308
 //     404 405 410 414 501. Other statuses pass through. 206 is omitted
 //     because the Cache API spec (Service Workers §cache-put) rejects
@@ -45,6 +45,7 @@
 
 import {
 	BareResponse,
+	esquecerScripts,
 	type ScramjetFetchRequest,
 	type ScramjetHeaders,
 } from "@mercuryworkshop/scramjet";
@@ -172,7 +173,8 @@ function responseIsStorable(
 	headers: Headers,
 	method: string
 ): boolean {
-	if (!isCacheableMethod(method)) return false;
+	// vssh fork: a entrada é chaveada como GET. A de um HEAD responderia ao GET seguinte sem corpo.
+	if (method !== "GET") return false;
 	if (!DEFAULT_CACHEABLE_STATUSES.has(status)) return false;
 
 	const cc = parseCacheControl(headers.get("cache-control"));
@@ -242,6 +244,41 @@ function strippedHeadersFromStored(stored: Response): Headers {
 }
 
 /**
+ * vssh fork: divide o corpo em duas cópias (`tee()`), uma para `guardar` e outra para a página, que
+ * lê sem esperar o download acabar.
+ *
+ * A cópia da página só termina depois que o cache gravou: um pedido feito logo depois de ler uma
+ * resposta encontra essa resposta, e não a que ela substituiu. Se a página desiste do corpo, o
+ * download para, porque um corpo sem fim seguiria lido para o cache.
+ */
+function dividirCorpo(
+	corpo: ReadableStream<Uint8Array>,
+	guardar: (corpo: ReadableStream<Uint8Array>, desistiu: AbortSignal) => Promise<void>
+): ReadableStream<Uint8Array> {
+	const [paraAPagina, paraOCache] = corpo.tee();
+	const leitor = paraAPagina.getReader();
+	const desistencia = new AbortController();
+	const guardado = guardar(paraOCache, desistencia.signal);
+
+	return new ReadableStream<Uint8Array>({
+		async pull(controller) {
+			const { done, value } = await leitor.read();
+			if (done) {
+				await guardado;
+				controller.close();
+			} else {
+				controller.enqueue(value);
+			}
+		},
+		cancel(motivo) {
+			desistencia.abort(motivo);
+
+			return leitor.cancel(motivo);
+		},
+	});
+}
+
+/**
  * Build a `Response` to put in the Cache API. Tags it with our internal
  * STORED_AT_HEADER so freshness can be computed on later lookups.
  */
@@ -301,20 +338,22 @@ export class HttpCachePlugin extends ManagedPlugin {
 	}
 
 	/**
-	 * vssh fork: lê a cópia do corpo que é do cache e a guarda, se couber no teto. Corre por fora da
-	 * resposta: a página lê a outra cópia do `tee()` enquanto isto lê esta, e a resposta não espera
-	 * o cache. Passou do teto, a leitura é cancelada e nada é guardado.
+	 * vssh fork: lê a cópia do corpo que é do cache e a guarda, se couber no teto. Corre junto com a
+	 * página, que lê a outra cópia do `tee()`. Passou do teto, ou a página desistiu do corpo, a
+	 * leitura é cancelada e nada é guardado.
 	 */
 	private async guardar(
 		chave: Request,
 		corpo: ReadableStream<Uint8Array> | null,
 		status: number,
 		statusText: string,
-		rawHeaders: ReadonlyArray<readonly [string, string]>
+		rawHeaders: ReadonlyArray<readonly [string, string]>,
+		desistiu?: AbortSignal
 	): Promise<void> {
 		let bytes: ArrayBuffer | null = null;
 		if (corpo) {
 			const leitor = corpo.getReader();
+			desistiu?.addEventListener("abort", () => leitor.cancel().catch(() => {}));
 			const pedacos: Uint8Array[] = [];
 			let total = 0;
 			for (;;) {
@@ -334,6 +373,7 @@ export class HttpCachePlugin extends ManagedPlugin {
 				pos += p.byteLength;
 			}
 			bytes = junto.buffer;
+			if (desistiu?.aborted) return;
 		}
 		const cache = await this.openCache();
 		await cache.put(chave, buildStorableResponse(bytes, status, statusText, rawHeaders));
@@ -372,6 +412,8 @@ export class HttpCachePlugin extends ManagedPlugin {
 
 	install(frame: Frame): void {
 		super.install(frame);
+		// vssh fork: a reescrita dos scripts vai ao disco junto com o que eles eram na rede.
+		frame.fetchHandler.guardarScripts = true;
 
 		const hooks = frame.fetchHandler.hooks.fetch;
 
@@ -443,7 +485,8 @@ export class HttpCachePlugin extends ManagedPlugin {
 			}
 
 			const isNullBody = NULL_BODY_STATUSES.has(stored.status);
-			const earlyBody = isNullBody ? null : await stored.arrayBuffer();
+			// vssh fork: o corpo guardado segue em fluxo, porque o documento se reescreve enquanto chega.
+			const earlyBody = isNullBody ? null : stored.body;
 
 			const earlyResponse = BareResponse.fromNativeResponse(
 				new Response(earlyBody, {
@@ -481,38 +524,40 @@ export class HttpCachePlugin extends ManagedPlugin {
 				req.initialHeaders
 			);
 
-			// vssh fork: o corpo se divide em duas cópias (`tee()`), uma para a página e outra para o
-			// cache, e a resposta segue sem esperar o cache ler. Ler o corpo inteiro para a memória
-			// antes de devolvê-lo fazia de um arquivo grande um ArrayBuffer do mesmo tamanho na thread
-			// da página.
-			let paraOCache: ReadableStream<Uint8Array> | null = null;
-			if (!NULL_BODY_STATUSES.has(original.status) && original.body) {
-				const [paraAPagina, copia] = original.body.tee();
-				paraOCache = copia;
-				const replacement = BareResponse.fromNativeResponse(
-					new Response(paraAPagina, {
-						status: original.status,
-						statusText: original.statusText,
-						headers,
-					})
-				);
-				replacement.url = original.url;
-				replacement.redirected = original.redirected;
-				replacement.rawHeaders = original.rawHeaders;
-				props.response = replacement;
+			const guardar = (
+				corpo: ReadableStream<Uint8Array> | null,
+				desistiu?: AbortSignal
+			) =>
+				this.guardar(
+					cacheKey,
+					corpo,
+					original.status,
+					original.statusText,
+					original.rawHeaders,
+					desistiu
+				).catch((err) => {
+					// Cache.put can fail on opaque or oddly-headered responses;
+					// don't let a cache write failure break the actual fetch.
+					if (!desistiu?.aborted)
+						console.warn("[scramjet-http-cache] cache.put failed:", err);
+				});
+
+			if (NULL_BODY_STATUSES.has(original.status) || !original.body) {
+				void guardar(null);
+				return;
 			}
 
-			this.guardar(
-				cacheKey,
-				paraOCache,
-				original.status,
-				original.statusText,
-				original.rawHeaders
-			).catch((err) => {
-				// Cache.put can fail on opaque or oddly-headered responses;
-				// don't let a cache write failure break the actual fetch.
-				console.warn("[scramjet-http-cache] cache.put failed:", err);
-			});
+			const replacement = BareResponse.fromNativeResponse(
+				new Response(dividirCorpo(original.body, guardar), {
+					status: original.status,
+					statusText: original.statusText,
+					headers,
+				})
+			);
+			replacement.url = original.url;
+			replacement.redirected = original.redirected;
+			replacement.rawHeaders = original.rawHeaders;
+			props.response = replacement;
 		});
 	}
 
@@ -525,6 +570,7 @@ export class HttpCachePlugin extends ManagedPlugin {
 			// Drop the memoized handle too; the next install will re-open
 			// against a fresh empty cache.
 			this.cachePromise = null;
+			await esquecerScripts();
 			return await caches.delete(this.cacheName);
 		} catch (err) {
 			console.error("[scramjet-http-cache] bust failed:", err);
