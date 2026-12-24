@@ -18,16 +18,17 @@ var __copyProps = (to, from, except, desc) => {
 };
 var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
 
-// src/main.ts
-var main_exports = {};
-__export(main_exports, {
+// src/index.ts
+var src_exports = {};
+__export(src_exports, {
   LibcurlClient: () => LibcurlClient,
+  LibcurlWorkerClient: () => LibcurlWorkerClient,
   WISP_REASONS: () => WISP_REASONS,
   browserProfile: () => browserProfile,
   default: () => LibcurlClient,
   headerOrder: () => headerOrder
 });
-module.exports = __toCommonJS(main_exports);
+module.exports = __toCommonJS(src_exports);
 
 // lib/libcurl.mjs
 var libcurl = function() {
@@ -6186,5 +6187,387 @@ var LibcurlClient = class {
     ];
   }
 };
+
+// src/worker.ts
+var WORKER_NAME = "vssh-libcurl";
+var THIS_SCRIPT = (() => {
+  try {
+    return globalThis.document?.currentScript?.src || void 0;
+  } catch {
+    return void 0;
+  }
+})();
+function serialize(e) {
+  return {
+    name: String(e?.name || "Error"),
+    message: String(e?.message ?? e),
+    ...typeof e?.wispReason === "number" ? { wispReason: e.wispReason } : {}
+  };
+}
+function deserialize(e) {
+  if (e.name === "AbortError") return new DOMException(e.message, "AbortError");
+  const error = e.name === "TypeError" ? new TypeError(e.message) : new Error(e.message);
+  if (e.wispReason !== void 0) error.wispReason = e.wispReason;
+  return error;
+}
+var clock = () => performance.timeOrigin + performance.now();
+var LibcurlWorkerClient = class {
+  ready = false;
+  insecure;
+  // What the callers of LibcurlClient use of its session: closing it before a new init().
+  session = {
+    close: () => {
+      if (this.inPage) this.inPage.session?.close?.();
+      else this.post({ type: "closeSession" });
+    }
+  };
+  worker = null;
+  // The transport of a page whose Worker never started.
+  inPage = null;
+  // Whether the Worker ever answered: one that did and then died is opened again.
+  answered = false;
+  script;
+  options;
+  pending = /* @__PURE__ */ new Map();
+  sockets = /* @__PURE__ */ new Map();
+  nextId = 0;
+  insecureHosts = [];
+  connectTimeoutMs;
+  state = null;
+  constructor(options) {
+    const { script, ...rest } = options;
+    const url = script ?? THIS_SCRIPT;
+    if (!url) throw new TypeError("LibcurlWorkerClient: pass the `script` option with the URL of this bundle.");
+    new LibcurlClient(rest);
+    this.script = url;
+    this.insecure = options.insecure;
+    this.connectTimeoutMs = options.connectTimeoutMs;
+    this.options = {
+      ...rest,
+      wasm: new URL(options.wasm ?? "libcurl.wasm", options.wasm ? location.href : url).href
+    };
+  }
+  async init() {
+    if (!this.inPage) {
+      try {
+        if (!this.worker) this.open();
+        await this.call({ type: "init", options: this.options });
+        this.ready = true;
+        return;
+      } catch (e) {
+        if (this.answered) throw e;
+        console.warn("libcurl: the transport worker did not start; running on the page.", e);
+      }
+      this.inPage = new LibcurlClient(this.options);
+      this.inPage.setInsecureHosts(this.insecureHosts);
+      this.inPage.setConnectTimeout(this.connectTimeoutMs);
+    }
+    await this.inPage.init();
+    this.ready = true;
+  }
+  open() {
+    const worker = new Worker(this.script, { name: WORKER_NAME });
+    worker.onmessage = ({ data }) => {
+      this.answered = true;
+      this.receive(data);
+    };
+    worker.onerror = (e) => {
+      e.preventDefault();
+      this.drop(worker, new Error(e.message || "the transport worker failed"));
+    };
+    this.worker = worker;
+    this.post({ type: "insecureHosts", hosts: this.insecureHosts });
+    this.post({ type: "connectTimeout", ms: this.connectTimeoutMs });
+  }
+  async meta() {
+  }
+  post(message, transfer = []) {
+    this.worker?.postMessage(message, transfer);
+  }
+  call(message, transfer = []) {
+    const id = this.nextId++;
+    return new Promise((resolve, reject) => {
+      if (!this.worker) return reject(new Error("the transport worker is not running"));
+      this.pending.set(id, { resolve, reject });
+      try {
+        this.post({ ...message, id }, transfer);
+      } catch (e) {
+        this.pending.delete(id);
+        reject(e);
+      }
+    });
+  }
+  // A Worker that died takes every request and socket with it. The next init() opens another.
+  drop(worker, reason) {
+    if (this.worker !== worker) return;
+    worker.terminate();
+    this.worker = null;
+    this.ready = false;
+    this.state = null;
+    const pending = [...this.pending.values()];
+    const sockets = [...this.sockets.values()];
+    this.pending.clear();
+    this.sockets.clear();
+    for (const p of pending) p.reject(reason);
+    for (const s of sockets) s.onclose(1006, "");
+  }
+  receive(data) {
+    switch (data.type) {
+      case "result":
+      case "error": {
+        const p = this.pending.get(data.id);
+        this.pending.delete(data.id);
+        if (data.type === "result") p?.resolve(data.value);
+        else p?.reject(deserialize(data.error));
+        return;
+      }
+      case "state":
+        this.state = data;
+        return;
+      case "open":
+        this.sockets.get(data.id)?.onopen(data.protocol, data.extensions);
+        return;
+      case "message":
+        this.sockets.get(data.id)?.onmessage(data.data);
+        return;
+      case "failed":
+        this.sockets.get(data.id)?.onerror(data.error);
+        return;
+      case "closed": {
+        const s = this.sockets.get(data.id);
+        this.sockets.delete(data.id);
+        s?.onclose(data.code, data.reason);
+        return;
+      }
+    }
+  }
+  setInsecureHosts(hosts) {
+    this.insecureHosts = Array.from(hosts, String);
+    this.inPage?.setInsecureHosts(this.insecureHosts);
+    this.post({ type: "insecureHosts", hosts: this.insecureHosts });
+  }
+  setConnectTimeout(ms) {
+    this.connectTimeoutMs = ms;
+    this.inPage?.setConnectTimeout(ms);
+    this.post({ type: "connectTimeout", ms });
+  }
+  certificateOf(url) {
+    if (this.inPage) return this.inPage.certificateOf(url);
+    return this.call({ type: "certificate", url });
+  }
+  // The Worker says what changed at most every STATE_EVERY_MS, and the age of the last packet is
+  // counted here, up to the moment of the question.
+  wispState() {
+    if (this.inPage) return this.inPage.wispState();
+    const s = this.state;
+    return {
+      connected: !!s?.connected,
+      lastPacketAgoMs: s?.lastPacketAt != null ? Math.max(0, Math.round(clock() - s.lastPacketAt)) : null,
+      openStreams: s?.openStreams ?? 0
+    };
+  }
+  health() {
+    if (this.inPage) return this.inPage.health();
+    return this.state?.health ?? { state: "unknown", handshakeMs: null, ttfbMs: null, failures: 0, samples: 0 };
+  }
+  async request(remote, method, body, headers, signal) {
+    if (this.inPage) return this.inPage.request(remote, method, body, headers, signal);
+    if (signal?.aborted) throw signal.reason ?? new DOMException("The operation was aborted.", "AbortError");
+    const list = [];
+    for (const [key, value] of headers) list.push([key, value]);
+    let payload = body;
+    const transfer = [];
+    if (body instanceof ReadableStream) transfer.push(body);
+    else if (body instanceof FormData || body instanceof URLSearchParams) {
+      const written = new Response(body);
+      const type = written.headers.get("content-type");
+      if (type && !list.some(([k]) => k.toLowerCase() === "content-type")) list.push(["content-type", type]);
+      payload = await written.arrayBuffer();
+    }
+    const id = this.nextId;
+    const answer = this.call({ type: "request", url: remote.href, method, body: payload, headers: list }, transfer);
+    if (!signal) return answer;
+    signal.addEventListener("abort", () => this.post({ type: "abort", id }), { once: true });
+    return answer;
+  }
+  connect(url, protocols, requestHeaders, onopen, onmessage, onclose, onerror) {
+    if (this.inPage)
+      return this.inPage.connect(url, protocols, requestHeaders, onopen, onmessage, onclose, onerror);
+    const id = this.nextId++;
+    const headers = [];
+    for (const [key, value] of requestHeaders) headers.push([key, value]);
+    this.sockets.set(id, { onopen, onmessage, onclose, onerror });
+    if (this.worker) this.post({ type: "connect", id, url: url.href, protocols: [...protocols], headers });
+    else
+      queueMicrotask(() => {
+        this.sockets.delete(id);
+        onerror("the transport worker is not running");
+        onclose(1006, "");
+      });
+    return [
+      (data) => this.post({ type: "send", id, data }),
+      (code, reason) => this.post({ type: "close", id, code, reason })
+    ];
+  }
+};
+var STATE_EVERY_MS = 500;
+var READ_AHEAD_BYTES = 1024 * 1024;
+function serve() {
+  const scope = globalThis;
+  const post = (m, transfer = []) => scope.postMessage(m, transfer);
+  let client = null;
+  let hosts = [];
+  let timeout;
+  const aborts = /* @__PURE__ */ new Map();
+  const sockets = /* @__PURE__ */ new Map();
+  let last = "";
+  const report = () => {
+    if (!client) return;
+    const { connected, lastPacketAgoMs, openStreams } = client.wispState();
+    const health = client.health();
+    const lastPacketAt = lastPacketAgoMs === null ? null : Math.round(clock() - lastPacketAgoMs);
+    const now = JSON.stringify([connected, lastPacketAt === null ? null : Math.round(lastPacketAt / 50), openStreams, health]);
+    if (now === last) return;
+    last = now;
+    post({ type: "state", connected, lastPacketAt, openStreams, health });
+  };
+  setInterval(report, STATE_EVERY_MS);
+  const untilEnd = (id, body) => {
+    const reader = body.getReader();
+    let chunks = [];
+    let size = 0;
+    let end = null;
+    let arrived = null;
+    let taken = null;
+    (async () => {
+      try {
+        for (; ; ) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          chunks.push(value);
+          size += value.byteLength;
+          arrived?.();
+          if (size >= READ_AHEAD_BYTES) await new Promise((ok) => taken = ok);
+        }
+        end = {};
+      } catch (error) {
+        end = { error };
+      }
+      aborts.delete(id);
+      arrived?.();
+    })();
+    return new ReadableStream(
+      {
+        async pull(controller) {
+          if (!size && !end) await new Promise((ok) => arrived = ok);
+          arrived = null;
+          if (size) {
+            const all = chunks.length === 1 ? chunks[0] : new Uint8Array(size);
+            if (chunks.length > 1) {
+              let at = 0;
+              for (const c of chunks) {
+                all.set(c, at);
+                at += c.byteLength;
+              }
+            }
+            chunks = [];
+            size = 0;
+            taken?.();
+            taken = null;
+            controller.enqueue(all);
+          } else if (end && "error" in end) throw end.error;
+          else controller.close();
+        },
+        cancel(reason) {
+          aborts.delete(id);
+          taken?.();
+          return reader.cancel(reason);
+        }
+      },
+      { highWaterMark: 0 }
+    );
+  };
+  const handle = async (m) => {
+    switch (m.type) {
+      case "init":
+        client ??= new LibcurlClient(m.options);
+        client.setInsecureHosts(hosts);
+        if (timeout !== void 0) client.setConnectTimeout(timeout);
+        await client.init();
+        report();
+        return post({ type: "result", id: m.id, value: null });
+      case "insecureHosts":
+        hosts = m.hosts;
+        client?.setInsecureHosts(hosts);
+        return;
+      case "connectTimeout":
+        timeout = m.ms;
+        client?.setConnectTimeout(m.ms);
+        return;
+      case "closeSession":
+        client?.session?.close?.();
+        return;
+      case "certificate":
+        return post({ type: "result", id: m.id, value: await client.certificateOf(m.url) });
+      case "request": {
+        const abort = new AbortController();
+        aborts.set(m.id, abort);
+        try {
+          const r = await client.request(new URL(m.url), m.method, m.body, m.headers, abort.signal);
+          if (!(r.body instanceof ReadableStream)) {
+            aborts.delete(m.id);
+            return post({ type: "result", id: m.id, value: r });
+          }
+          const body = untilEnd(m.id, r.body);
+          return post({ type: "result", id: m.id, value: { ...r, body } }, [body]);
+        } catch (e) {
+          aborts.delete(m.id);
+          throw e;
+        }
+      }
+      case "abort":
+        aborts.get(m.id)?.abort();
+        aborts.delete(m.id);
+        return;
+      case "connect":
+        sockets.set(
+          m.id,
+          client.connect(
+            new URL(m.url),
+            m.protocols,
+            m.headers,
+            (protocol, extensions) => post({ type: "open", id: m.id, protocol, extensions }),
+            (data) => post({ type: "message", id: m.id, data }, data instanceof ArrayBuffer ? [data] : []),
+            (code, reason) => {
+              sockets.delete(m.id);
+              post({ type: "closed", id: m.id, code, reason });
+            },
+            (error) => post({ type: "failed", id: m.id, error })
+          )
+        );
+        return;
+      case "send":
+        sockets.get(m.id)?.[0](m.data);
+        return;
+      case "close":
+        sockets.get(m.id)?.[1](m.code, m.reason);
+        return;
+    }
+  };
+  scope.onmessage = async ({ data }) => {
+    try {
+      await handle(data);
+    } catch (e) {
+      report();
+      if (data.type === "connect") {
+        post({ type: "failed", id: data.id, error: String(e?.message ?? e) });
+        post({ type: "closed", id: data.id, code: 1006, reason: "" });
+      } else if ("id" in data && data.type !== "send" && data.type !== "close")
+        post({ type: "error", id: data.id, error: serialize(e) });
+    }
+  };
+}
+if (typeof globalThis.importScripts === "function" && typeof globalThis.document === "undefined" && globalThis.name === WORKER_NAME)
+  serve();
 
 if(__exports != exports)module.exports = exports;return module.exports}));
