@@ -1,6 +1,8 @@
 import { ElementType, Parser } from "htmlparser2";
 import { ChildNode, DomHandler, Element, Comment } from "domhandler";
 import render from "dom-serializer";
+import * as fluxo from "@/shared/htmlparser";
+import { encodeXML } from "@/shared/htmlparser/serializer";
 import { URLMeta, rewriteUrl } from "@rewriters/url";
 import { rewriteCss } from "@rewriters/css";
 import { rewriteJs } from "@rewriters/js";
@@ -167,6 +169,289 @@ export class IncrementalHtmlRewriter {
 
 		return rewritten;
 	}
+}
+
+/** Os elementos cujo texto a reescrita muda, e que por isso esperam fechar. */
+const COM_TEXTO_REESCRITO = ["script", "style"];
+
+/** Um script ou uma folha com a tag de abertura lida, à espera do resto do texto. */
+type Retido = {
+	element: fluxo.Element;
+	inicio: number;
+	fim: number;
+	autoFechado: boolean;
+	/**
+	 * Em SVG e MathML um script não é texto cru: o texto dele chega decodificado do parser, e volta
+	 * escapado. Fora deles é `null`, e o texto é o trecho do fonte.
+	 */
+	texto: string | null;
+};
+
+/**
+ * vssh fork: o documento reescrito enquanto chega (do Scramjet, `StreamingHtmlRewriter`), para o
+ * navegador analisar, pedir e pintar o começo da página com o resto ainda na rede.
+ *
+ * A saída é o fonte do site byte a byte, com três trocas: a tag de abertura cujos atributos a
+ * reescrita mudou sai de novo; um script ou uma folha espera fechar, e o texto dele sai reescrito;
+ * e os scripts do motor entram depois do `<head>`, ou na frente do que vier no lugar dele. O resto
+ * (texto, comentário, doctype, espaço, a tag que o parser só subentendeu) fica como o site
+ * escreveu, para o navegador ler.
+ *
+ * Cada elemento passa pelo mesmo `traverseParsedHtml` do documento inteiro, um por vez, e um
+ * `<base>` vale do ponto em que aparece em diante. Um contexto com hooks de HTML recebe a árvore
+ * inteira, e não passa por aqui (ver `temHooksDeHtml`).
+ */
+export class StreamingHtmlRewriter {
+	private readonly parser: fluxo.Parser;
+	/** O fonte de `base` em diante, que ainda não saiu. */
+	private fonte = "";
+	private base = 0;
+	/** Até onde o fonte já teve destino. */
+	private cursor = 0;
+	/** Até onde os eventos do parser chegaram. */
+	private coberto = 0;
+	private saida = "";
+	private injetado = false;
+	private terminando = false;
+	private comentarioFinal: { inicio: number; data: string } | null = null;
+	private retido: Retido | null = null;
+	/** O começo de cada linha do documento, para a posição dos scripts inline. */
+	private readonly linhas: number[] = [0];
+
+	constructor(
+		private readonly context: ScramjetContext,
+		private readonly meta: URLMeta,
+		private readonly htmlcontext: HtmlContext
+	) {
+		this.parser = new fluxo.Parser(this, { cdataNaIntegracao: cdataNaIntegracao() });
+	}
+
+	write(pedaco: string): string {
+		const inicio = this.base + this.fonte.length;
+		for (let i = pedaco.indexOf("\n"); i >= 0; i = pedaco.indexOf("\n", i + 1))
+			this.linhas.push(inicio + i + 1);
+		this.fonte += pedaco;
+		this.parser.write(pedaco);
+
+		return this.escoar();
+	}
+
+	end(): string {
+		// O que sobra depois do último token é uma tag ou um comentário que o fim cortou. A tag, o
+		// navegador descarta, e os scripts entram antes dela, para não cair dentro. O comentário
+		// ele mantém: sai fechado, com o mesmo texto, e os scripts entram depois.
+		const ultimo = this.coberto;
+		this.terminando = true;
+		this.parser.end();
+		if (!this.injetado && !this.retido) {
+			const cauda = this.comentarioFinal;
+			if (cauda !== null) {
+				this.copiarAte(cauda.inicio);
+				this.saida += "<!--" + cauda.data + "-->";
+				this.cursor = this.base + this.fonte.length;
+			} else {
+				this.copiarAte(ultimo);
+			}
+			this.injetar();
+		}
+		this.coberto = this.base + this.fonte.length;
+		if (!this.retido) this.copiarAte(this.coberto);
+		this.injetar();
+
+		return this.escoar();
+	}
+
+	private trecho(de: number, ate: number) {
+		return this.fonte.slice(de - this.base, ate - this.base);
+	}
+
+	private copiarAte(ate: number) {
+		if (ate > this.cursor) {
+			this.saida += this.trecho(this.cursor, ate);
+			this.cursor = ate;
+		}
+	}
+
+	private escoar(): string {
+		if (!this.retido) this.copiarAte(this.coberto);
+		this.fonte = this.fonte.slice(this.cursor - this.base);
+		this.base = this.cursor;
+		const saida = this.saida;
+		this.saida = "";
+
+		return saida;
+	}
+
+	private injetar() {
+		if (this.injetado) return;
+		this.injetado = true;
+		if (!this.htmlcontext.loadScripts) return;
+		const scripts = this.context.interface.getInjectScripts(
+			this.meta,
+			// Ninguém lê a raiz, e ainda não há uma.
+			null as unknown as DomHandler,
+			this.htmlcontext,
+			(src: string) =>
+				new fluxo.Element("script", { src, "scramjet-injected": "true" }) as unknown as Element
+		);
+		for (const script of scripts) this.saida += fluxo.render(script as unknown as fluxo.Element);
+	}
+
+	/** Uma reescrita com a tabela de linhas deste documento à vista de `posicaoNoDocumento`. */
+	private reescrever(element: fluxo.Element) {
+		const antes = inicioDasLinhas;
+		inicioDasLinhas = this.linhas;
+		try {
+			traverseParsedHtml(element, this.context, this.meta);
+		} finally {
+			inicioDasLinhas = antes;
+		}
+	}
+
+	// ─── Eventos do parser ───
+
+	onopentag(name: string, attribs: Record<string, string>, implicita: boolean) {
+		// A tag subentendida não tem fonte, e o navegador também a subentende.
+		if (implicita) return;
+		if (this.retido) this.soltar();
+		const inicio = this.parser.startIndex;
+		const fim = this.parser.endIndex + 1;
+		const autoFechado = this.parser.selfClosing;
+
+		// Os scripts do motor vão no começo do `<head>`, ou na frente do que abriria um. Na frente
+		// do doctype, nunca: o documento viraria quirky.
+		const noHead = !this.injetado && name === "head";
+		if (!this.injetado && name !== "html" && !noHead) {
+			this.copiarAte(inicio);
+			this.injetar();
+		}
+
+		const element = new fluxo.Element(name, attribs);
+		if (COM_TEXTO_REESCRITO.includes(name)) {
+			this.copiarAte(inicio);
+			this.retido = {
+				element,
+				inicio,
+				fim,
+				autoFechado,
+				texto: this.parser.isInForeignContext() ? "" : null,
+			};
+
+			return;
+		}
+
+		const antes = listaDeAtributos(element);
+		this.reescrever(element);
+		if (listaDeAtributos(element) !== antes) {
+			this.copiarAte(inicio);
+			this.saida += fluxo.renderStartTag(element, autoFechado);
+			this.cursor = fim;
+		}
+		if (noHead) {
+			this.copiarAte(fim);
+			this.injetar();
+		}
+		this.coberto = fim;
+	}
+
+	onclosetag(name: string) {
+		const retido = this.retido;
+		if (!retido || retido.element.name !== name) return;
+		this.retido = null;
+		// A tag de fechamento, ou o que a subentendeu, começa onde o texto parou.
+		this.escreverRetido(
+			retido,
+			retido.autoFechado ? retido.fim : Math.max(this.parser.startIndex, retido.fim)
+		);
+	}
+
+	onclosetagend() {
+		this.coberto = this.parser.endIndex + 1;
+	}
+
+	/**
+	 * Um elemento ou um comentário dentro de um script ou de uma folha, em SVG ou MathML: o texto
+	 * de antes sai reescrito agora, e o resto como veio.
+	 */
+	private soltar() {
+		const retido = this.retido!;
+		this.retido = null;
+		this.escreverRetido(retido, Math.max(this.parser.startIndex, retido.fim));
+	}
+
+	private escreverRetido(retido: Retido, fimDoTexto: number) {
+		const texto = retido.texto !== null ? retido.texto : this.trecho(retido.fim, fimDoTexto);
+		const filhos: fluxo.Text[] = [];
+		if (texto) {
+			const no = new fluxo.Text(texto);
+			(no as any).startIndex = retido.fim;
+			filhos.push(no);
+		}
+		const element = new fluxo.Element(retido.element.name, retido.element.attribs, filhos);
+		this.reescrever(element);
+		const filho = element.children[0];
+		const data = filho && "data" in filho ? String(filho.data) : "";
+		this.saida +=
+			fluxo.renderStartTag(element, retido.autoFechado) +
+			(retido.texto !== null ? encodeXML(data) : data);
+		this.cursor = fimDoTexto;
+	}
+
+	ontext(data: string) {
+		if (this.retido && this.retido.texto !== null) this.retido.texto += data;
+		if (!this.retido && !this.injetado && /[^\t\n\f\r ]/.test(data)) {
+			this.copiarAte(this.parser.startIndex);
+			this.injetar();
+		}
+		this.coberto = this.parser.endIndex + 1;
+	}
+
+	oncomment(data: string) {
+		if (this.retido) this.soltar();
+		if (this.terminando && !this.injetado) {
+			this.comentarioFinal = { inicio: this.parser.startIndex, data };
+		}
+		this.coberto = this.parser.endIndex + 1;
+	}
+
+	onprocessinginstruction() {
+		this.coberto = this.parser.endIndex + 1;
+	}
+
+	oncdataend() {
+		this.coberto = this.parser.endIndex + 1;
+	}
+}
+
+/** Os atributos de um elemento num texto que se compara. */
+function listaDeAtributos(element: fluxo.Element) {
+	let lista = "";
+	for (const nome in element.attribs) lista += nome + "\0" + element.attribs[nome] + "\0";
+
+	return lista;
+}
+
+// Versões do Chrome divergem no CDATA dentro de um ponto de integração, e a reescrita tem de ler o
+// documento como o navegador que vai analisá-lo: quem responde é o próprio analisador dele.
+let respostaDoCdata: boolean | undefined;
+function cdataNaIntegracao(): boolean {
+	if (respostaDoCdata === undefined) {
+		respostaDoCdata =
+			typeof DOMParser === "undefined" ||
+			new DOMParser()
+				.parseFromString("<svg><desc><![CDATA[x]]></desc></svg>", "text/html")
+				.querySelector("desc")?.textContent === "x";
+	}
+
+	return respostaDoCdata;
+}
+
+/** Os hooks de reescrita de HTML recebem a árvore e o fonte inteiros. */
+export function temHooksDeHtml(context: ScramjetContext): boolean {
+	const hooks = context.hooks?.rewriter.html as any;
+	const ligado = (hook: any) => hook?.tap.callbacks[hook.key]?.length > 0;
+
+	return !!hooks && (ligado(hooks.pre) || ligado(hooks.post));
 }
 
 function rewriteHtmlInner(

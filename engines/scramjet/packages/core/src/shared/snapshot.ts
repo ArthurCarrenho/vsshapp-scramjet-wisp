@@ -83,6 +83,68 @@ export const Symbol_for = globalThis.Symbol.for;
 /** O `Proxy` do navegador. O do site passa pelo embrulho de `client/shared/proxy-do-site.ts`, e o motor não paga por ele. */
 export const _ProxyNativo = globalThis.Proxy;
 
+// vssh fork: os métodos que o parser de HTML em fluxo (`shared/htmlparser/`) usa.
+type ArrayOf<T> = { length: number; [index: number]: T };
+export const Array_includes = Function_prototype_call.bind(
+	globalThis.Array.prototype.includes
+) as <T>(array: ArrayOf<T>, search: unknown, from?: number) => boolean;
+export const Array_indexOf = Function_prototype_call.bind(
+	globalThis.Array.prototype.indexOf
+) as <T>(
+	array: readonly T[] | { length: number; [index: number]: T },
+	search: unknown,
+	from?: number
+) => number;
+export const Array_pop = Function_prototype_call.bind(
+	globalThis.Array.prototype.pop
+) as <T>(array: ArrayOf<T>) => T | undefined;
+export const Array_push = Function_prototype_call.bind(
+	globalThis.Array.prototype.push
+) as <T>(array: ArrayOf<T>, ...items: T[]) => number;
+export const Array_shift = Function_prototype_call.bind(
+	globalThis.Array.prototype.shift
+) as <T>(array: ArrayOf<T>) => T | undefined;
+export const Array_splice = Function_prototype_call.bind(
+	globalThis.Array.prototype.splice
+) as <T>(
+	array: ArrayOf<T>,
+	start: number,
+	deleteCount: number,
+	...items: T[]
+) => T[];
+export const Array_unshift = Function_prototype_call.bind(
+	globalThis.Array.prototype.unshift
+) as <T>(array: ArrayOf<T>, ...items: T[]) => number;
+export const Math_max = globalThis.Math.max;
+export const Number_toString = Function_prototype_call.bind(
+	globalThis.Number.prototype.toString
+) as (n: number, radix?: number) => string;
+export const Object_create = globalThis.Object.create;
+export const Object_freeze = globalThis.Object.freeze;
+export const Object_getPrototypeOf = globalThis.Object.getPrototypeOf;
+export const RegExp_exec = Function_prototype_call.bind(
+	globalThis.RegExp.prototype.exec
+) as (regex: RegExp, s: string) => RegExpExecArray | null;
+export const String_charCodeAt = Function_prototype_call.bind(
+	globalThis.String.prototype.charCodeAt
+);
+export const String_codePointAt = Function_prototype_call.bind(
+	globalThis.String.prototype.codePointAt
+) as (s: string, index: number) => number | undefined;
+export const String_indexOf = Function_prototype_call.bind(
+	globalThis.String.prototype.indexOf
+);
+export const String_slice = Function_prototype_call.bind(
+	globalThis.String.prototype.slice
+) as (s: string, start?: number, end?: number) => string;
+export const String_substring = Function_prototype_call.bind(
+	globalThis.String.prototype.substring
+);
+export const String_toLowerCase = Function_prototype_call.bind(
+	globalThis.String.prototype.toLowerCase
+);
+export const Uint16Array = globalThis.Uint16Array;
+
 declare const WrappedBrand: unique symbol;
 
 type WrappedInstance<T> = T extends object ? Wrapped<T> : T;

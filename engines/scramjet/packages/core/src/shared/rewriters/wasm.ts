@@ -13,6 +13,11 @@ export function setWasm(u8: Uint8Array | ArrayBuffer) {
 	wasm_u8 = u8 instanceof Uint8Array ? u8 : new Uint8Array(u8);
 }
 
+/** vssh fork: os bytes do rewriter, que identificam a reescrita guardada em disco. */
+export function wasmDoRewriter(): Uint8Array | undefined {
+	return wasm_u8;
+}
+
 const MAGIC = "\0asm".split("").map((x) => x.charCodeAt(0));
 
 // vssh fork: o módulo compila uma vez por realm. Compilar o wasm inteiro de novo a cada reescrita

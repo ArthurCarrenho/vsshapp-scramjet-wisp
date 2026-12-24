@@ -13,6 +13,8 @@ import { Tap, TapInstance } from "@/Tap";
 import { doHandleFetch } from "./fetch";
 import { _URL, _Map } from "@/shared/snapshot";
 
+export { esquecerScripts } from "./scripts";
+
 export interface ScramjetFetchRequest {
 	rawUrl: URL;
 	rawReferrer: string | null;
@@ -119,6 +121,12 @@ export class ScramjetFetchHandler extends EventTarget {
 	public client: BareCompatibleClient;
 	public crossOriginIsolated: boolean = false;
 	public context: ScramjetContext;
+
+	/**
+	 * vssh fork: guarda em disco a reescrita dos scripts da rede (ver `scripts.ts`). Quem liga é o
+	 * cache de páginas, porque é o mesmo dado do site, sob a mesma preferência da pessoa.
+	 */
+	public guardarScripts = false;
 
 	public trackedClients = new _Map<string, ScramjetFetchTrackedClient>();
 

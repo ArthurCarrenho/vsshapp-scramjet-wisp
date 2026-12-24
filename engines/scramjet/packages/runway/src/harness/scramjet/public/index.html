@@ -80,7 +80,19 @@
 
 				await controller.ready;
 
-				scramjetFrame = controller.createFrame(testframe);
+				// `/?cache`: o quadro leva o HttpCachePlugin, como na produção
+				const plugins = [];
+				if (new URLSearchParams(location.search).has("cache")) {
+					await new Promise((resolve, reject) => {
+						const s = document.createElement("script");
+						s.src = "/utils/scramjet-utils.js";
+						s.onload = resolve;
+						s.onerror = reject;
+						document.head.appendChild(s);
+					});
+					plugins.push(new $scramjetUtils.HttpCachePlugin());
+				}
+				scramjetFrame = controller.createFrame(testframe, { plugins });
 				window.__runwayScramjetFrame = scramjetFrame;
 
 				statusEl.textContent = "Ready - waiting for test...";

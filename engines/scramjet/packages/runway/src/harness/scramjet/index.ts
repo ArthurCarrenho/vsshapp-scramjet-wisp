@@ -33,6 +33,9 @@ export async function startHarness() {
 		)
 	);
 
+	// Para o `/?cache`: o pacote utils, com o HttpCachePlugin que a produção instala.
+	app.use("/utils", express.static(path.join(packageRoot, "../utils/dist")));
+
 	// O transporte que a produção usa é o do repositório (`backend/vendor/libcurl-transport`), e é ele
 	// que o harness serve quando existe. O do npm é outro, e um defeito dele (a query vazia `?` que
 	// some) aparecia como defeito do motor.
