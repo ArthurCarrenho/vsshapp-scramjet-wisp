@@ -23,7 +23,7 @@ import {
 	isScriptType,
 } from "@/shared/mime";
 import { ForeignContext } from "@/shared/rewriters/html";
-import { comoOriginal } from "@/shared/confiavel";
+import { comoOriginal, type TipoConfiavel } from "@/shared/confiavel";
 import { vistaDe } from "@client/janela-cruzada";
 import { allowNativo } from "@/shared/permissoes";
 import { trocarRapida } from "@client/shared/troca-rapida";
@@ -96,6 +96,22 @@ function scriptBlockTypeForElement(
 			) as string | null)
 		: null;
 	return getScriptBlockTypeString(type, language, hasType, hasLanguage);
+}
+
+/**
+ * O tipo que o navegador exige do valor de um atributo num documento com Trusted Types, e o nome que
+ * ele passa à política padrão.
+ */
+function sinkDoAtributo(tagName: string, name: string): [TipoConfiavel, string] | null {
+	name = name.toLowerCase();
+	if (tagName === "script" && name === "src") return ["TrustedScriptURL", "HTMLScriptElement src"];
+	if (tagName === "script" && (name === "href" || name === "xlink:href"))
+		return ["TrustedScriptURL", "SVGScriptElement href"];
+	if (tagName === "iframe" && name === "srcdoc") return ["TrustedHTML", "HTMLIFrameElement srcdoc"];
+	// Um nome com regra que começa com `on` é um atributo de evento.
+	if (name.startsWith("on")) return ["TrustedScript", `Element ${name}`];
+
+	return null;
 }
 
 // TODO: this is pretty bad. really this whole file sucks
@@ -403,6 +419,7 @@ export default function (client: ScramjetClient, self: typeof window) {
 			// Ela vai a ele como veio, e o erro que a página recebe é o do Chrome.
 			if (ctx.args.length < 2 || !client.box.instanceof(ctx.this, "Element")) return;
 			let [name, value] = ctx.args;
+			const original = value;
 			const tagName = ctx.this.tagName.toLowerCase();
 
 			// setAttribute() stringifies its arguments, so callers are free to pass a non-string
@@ -416,12 +433,22 @@ export default function (client: ScramjetClient, self: typeof window) {
 			const ruleList = regraDoAtributo(name, tagName);
 
 			if (ruleList) {
-				const ret = ruleList.fn(
-					value,
-					client.context,
-					client.meta,
-					ruleList.fn.length > 3 ? collectAttributeMap(client, ctx.this, name, value) : undefined,
-				);
+				const reescrever = (texto: string) => {
+					value = texto;
+
+					return ruleList.fn(
+						texto,
+						client.context,
+						client.meta,
+						ruleList.fn.length > 3 ? collectAttributeMap(client, ctx.this, name, texto) : undefined,
+					);
+				};
+				// O valor que o site criou com a política dele segue com o tipo, e o do YouTube é um
+				// desses: sem o tipo, o navegador recusa o `src` do script, e a página fica em branco.
+				const sink = sinkDoAtributo(tagName, name);
+				const ret = sink
+					? comoOriginal(client, sink[0], original, reescrever, sink[1])
+					: reescrever(value);
 				if (ret == null) {
 					client.natives.call(
 						"Element.prototype.removeAttribute",
@@ -506,17 +533,27 @@ export default function (client: ScramjetClient, self: typeof window) {
 		apply(ctx) {
 			// TODO: this could leak by like calling stringify twice or some dumb shit lol
 			const name = String(ctx.args[1]);
-			const value = String(ctx.args[2]);
+			const original = ctx.args[2];
+			let value = String(original);
+			const tagName = ctx.this.tagName.toLowerCase();
 
-			const ruleList = regraDoAtributo(name, ctx.this.tagName.toLowerCase());
+			const ruleList = regraDoAtributo(name, tagName);
 
 			if (ruleList) {
-				ctx.args[2] = ruleList.fn(
-					value,
-					client.context,
-					client.meta,
-					ruleList.fn.length > 3 ? collectAttributeMap(client, ctx.this, name, value) : undefined,
-				);
+				const reescrever = (texto: string) => {
+					value = texto;
+
+					return ruleList.fn(
+						texto,
+						client.context,
+						client.meta,
+						ruleList.fn.length > 3 ? collectAttributeMap(client, ctx.this, name, texto) : undefined,
+					);
+				};
+				const sink = sinkDoAtributo(tagName, name);
+				ctx.args[2] = sink
+					? comoOriginal(client, sink[0], original, reescrever, sink[1])
+					: reescrever(value);
 				client.natives.call(
 					"Element.prototype.setAttribute",
 					ctx.this,

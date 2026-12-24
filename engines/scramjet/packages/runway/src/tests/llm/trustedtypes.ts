@@ -1,4 +1,4 @@
-import { basicTest } from "../../testcommon.ts";
+import { basicTest, serverTest } from "../../testcommon.ts";
 
 // Coverage for the trusted-types proxy installed by
 // packages/core/src/client/shared/trustedtypes.ts. These tests assume the
@@ -417,5 +417,65 @@ export default [
 			assert(String(polA.createHTML("x")) === "A:x", "policy A should keep its callback");
 			assert(String(polB.createHTML("x")) === "B:x", "policy B should keep its callback");
 		`,
+	}),
+
+	// Under enforcement the browser only takes a typed value for these attributes,
+	// so the rewritten value has to keep the type the page gave it.
+	serverTest({
+		name: "trustedtypes-enforced-setattribute-keeps-type",
+		async start(server, _port, { pass, fail }) {
+			server.on("request", (req, res) => {
+				const path = req.url!.split("?")[0];
+				if (path === "/result") {
+					res.end();
+					const got = new URL(req.url!, "http://x").searchParams.get("got");
+					const want = "src,ns,property,click,srcdoc,refused";
+					if (got === want) pass();
+					else fail(`expected ${want}, got ${got}`);
+				} else if (path.endsWith(".js")) {
+					res.writeHead(200, { "content-type": "text/javascript" });
+					res.end(`ran.push("${path.slice(1, -3)}")`);
+				} else if (path === "/") {
+					res.writeHead(200, {
+						"content-type": "text/html",
+						"content-security-policy": "require-trusted-types-for 'script'",
+					});
+					res.end(`<!doctype html><body><script>
+						window.ran = [];
+						const same = (s) => s;
+						const pol = trustedTypes.createPolicy("site", {
+							createScriptURL: same, createScript: same, createHTML: same });
+						const load = (put) => new Promise((ok) => {
+							const s = document.createElement("script");
+							s.onload = s.onerror = ok;
+							try { put(s); document.body.append(s) } catch (e) { ran.push(e.name); ok() }
+						});
+						(async () => {
+							await load((s) => s.setAttribute("src", pol.createScriptURL("/src.js")));
+							await load((s) => s.setAttributeNS(null, "src", pol.createScriptURL("/ns.js")));
+							await load((s) => { s.src = pol.createScriptURL("/property.js") });
+							const b = document.createElement("button");
+							try {
+								b.setAttribute("onclick", pol.createScript("ran.push('click')"));
+								b.click();
+							} catch (e) { ran.push(e.name) }
+							const f = document.createElement("iframe");
+							try {
+								f.setAttribute("srcdoc", pol.createHTML("<p>x"));
+								ran.push("srcdoc");
+							} catch (e) { ran.push(e.name) }
+							try {
+								document.createElement("script").setAttribute("src", "/plain.js");
+								ran.push("accepted");
+							} catch { ran.push("refused") }
+							fetch("/result?got=" + ran.join());
+						})();
+					</script>`);
+				} else {
+					res.writeHead(404);
+					res.end();
+				}
+			});
+		},
 	}),
 ];
