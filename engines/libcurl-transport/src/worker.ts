@@ -13,8 +13,8 @@ import type { CertificateReport, LibcurlClientOptions, LinkHealth, WispState } f
 // seconds of that thread on it. LibcurlWorkerClient has the methods of LibcurlClient and hands each
 // one to a Worker that loads this same bundle. Bodies come back as transferred streams.
 //
-// The caller picks the class, so a browser or a page that cannot open the Worker stays on
-// LibcurlClient: init() rejects, and nothing of the page's thread was touched.
+// A page that cannot open the Worker (a CSP, a bundle from another origin) gets a LibcurlClient of
+// its own on the first init(), behind the same methods.
 
 const WORKER_NAME = "vssh-libcurl";
 
@@ -85,9 +85,18 @@ export class LibcurlWorkerClient implements ProxyTransport {
   ready = false;
   insecure?: boolean;
   // What the callers of LibcurlClient use of its session: closing it before a new init().
-  session = { close: () => this.post({ type: "closeSession" }) };
+  session = {
+    close: () => {
+      if (this.inPage) this.inPage.session?.close?.();
+      else this.post({ type: "closeSession" });
+    },
+  };
 
   private worker: Worker | null = null;
+  // The transport of a page whose Worker never started.
+  private inPage: LibcurlClient | null = null;
+  // Whether the Worker ever answered: one that did and then died is opened again.
+  private answered = false;
   private readonly script: string;
   private readonly options: LibcurlClientOptions;
   private readonly pending = new Map<number, { resolve: (v: any) => void; reject: (e: Error) => void }>();
@@ -114,19 +123,38 @@ export class LibcurlWorkerClient implements ProxyTransport {
   }
 
   async init() {
-    if (!this.worker) {
-      const worker = new Worker(this.script, { name: WORKER_NAME });
-      worker.onmessage = ({ data }: MessageEvent<FromWorker>) => this.receive(data);
-      worker.onerror = (e) => {
-        e.preventDefault();
-        this.drop(worker, new Error(e.message || "the transport worker failed"));
-      };
-      this.worker = worker;
-      this.post({ type: "insecureHosts", hosts: this.insecureHosts });
-      this.post({ type: "connectTimeout", ms: this.connectTimeoutMs });
+    if (!this.inPage) {
+      try {
+        if (!this.worker) this.open();
+        await this.call({ type: "init", options: this.options });
+        this.ready = true;
+        return;
+      } catch (e) {
+        // An answer that says no (a wasm that did not load) is the caller's to retry.
+        if (this.answered) throw e;
+        console.warn("libcurl: the transport worker did not start; running on the page.", e);
+      }
+      this.inPage = new LibcurlClient(this.options);
+      this.inPage.setInsecureHosts(this.insecureHosts);
+      this.inPage.setConnectTimeout(this.connectTimeoutMs);
     }
-    await this.call({ type: "init", options: this.options });
+    await this.inPage.init();
     this.ready = true;
+  }
+
+  private open() {
+    const worker = new Worker(this.script, { name: WORKER_NAME });
+    worker.onmessage = ({ data }: MessageEvent<FromWorker>) => {
+      this.answered = true;
+      this.receive(data);
+    };
+    worker.onerror = (e) => {
+      e.preventDefault();
+      this.drop(worker, new Error(e.message || "the transport worker failed"));
+    };
+    this.worker = worker;
+    this.post({ type: "insecureHosts", hosts: this.insecureHosts });
+    this.post({ type: "connectTimeout", ms: this.connectTimeoutMs });
   }
 
   async meta() { }
@@ -197,21 +225,25 @@ export class LibcurlWorkerClient implements ProxyTransport {
 
   setInsecureHosts(hosts: Iterable<string>) {
     this.insecureHosts = Array.from(hosts, String);
+    this.inPage?.setInsecureHosts(this.insecureHosts);
     this.post({ type: "insecureHosts", hosts: this.insecureHosts });
   }
 
   setConnectTimeout(ms: number | undefined) {
     this.connectTimeoutMs = ms;
+    this.inPage?.setConnectTimeout(ms);
     this.post({ type: "connectTimeout", ms });
   }
 
   certificateOf(url: string): Promise<CertificateReport> {
+    if (this.inPage) return this.inPage.certificateOf(url);
     return this.call({ type: "certificate", url });
   }
 
   // The Worker says what changed at most every STATE_EVERY_MS, and the age of the last packet is
   // counted here, up to the moment of the question.
   wispState(): WispState {
+    if (this.inPage) return this.inPage.wispState();
     const s = this.state;
     return {
       connected: !!s?.connected,
@@ -221,6 +253,7 @@ export class LibcurlWorkerClient implements ProxyTransport {
   }
 
   health(): LinkHealth {
+    if (this.inPage) return this.inPage.health();
     return this.state?.health ?? { state: "unknown", handshakeMs: null, ttfbMs: null, failures: 0, samples: 0 };
   }
 
@@ -231,6 +264,7 @@ export class LibcurlWorkerClient implements ProxyTransport {
     headers: RawHeaders,
     signal: AbortSignal | undefined
   ): Promise<TransferrableResponse> {
+    if (this.inPage) return this.inPage.request(remote, method, body, headers, signal);
     if (signal?.aborted) throw signal.reason ?? new DOMException("The operation was aborted.", "AbortError");
     const list: [string, string][] = [];
     for (const [key, value] of headers) list.push([key, value]);
@@ -263,6 +297,8 @@ export class LibcurlWorkerClient implements ProxyTransport {
     onclose: (code: number, reason: string) => void,
     onerror: (error: string) => void
   ): [(data: Blob | ArrayBuffer | string) => void, (code: number, reason: string) => void] {
+    if (this.inPage)
+      return this.inPage.connect(url, protocols, requestHeaders, onopen, onmessage, onclose, onerror);
     const id = this.nextId++;
     const headers: [string, string][] = [];
     for (const [key, value] of requestHeaders) headers.push([key, value]);
@@ -284,6 +320,8 @@ export class LibcurlWorkerClient implements ProxyTransport {
 // ─── the Worker's side ──────────────────────────────────────────────────────────────────────
 
 const STATE_EVERY_MS = 500;
+// How much of a body waits for the page before the download does.
+const READ_AHEAD_BYTES = 1024 * 1024;
 
 function serve() {
   const scope = globalThis as any;
@@ -295,7 +333,7 @@ function serve() {
   const sockets = new Map<number, [(data: any) => void, (code: number, reason: string) => void]>();
 
   let last = "";
-  setInterval(() => {
+  const report = () => {
     if (!client) return;
     const { connected, lastPacketAgoMs, openStreams } = client.wispState();
     const health = client.health();
@@ -305,29 +343,67 @@ function serve() {
     if (now === last) return;
     last = now;
     post({ type: "state", connected, lastPacketAt, openStreams, health });
-  }, STATE_EVERY_MS);
+  };
+  setInterval(report, STATE_EVERY_MS);
 
+  // The body of a request, on its way to the page. Each chunk costs the page's thread a turn, so
+  // what arrives while the page is busy goes as one chunk when it asks for more.
+  //
   // The controller of a request stays while its body arrives, so that an abort ends the download.
   const untilEnd = (id: number, body: ReadableStream<Uint8Array>): ReadableStream<Uint8Array> => {
     const reader = body.getReader();
-    return new ReadableStream<Uint8Array>({
-      async pull(controller) {
-        try {
+    let chunks: Uint8Array[] = [];
+    let size = 0;
+    let end: { error?: unknown } | null = null;
+    let arrived = null as (() => void) | null;
+    let taken = null as (() => void) | null;
+    (async () => {
+      try {
+        for (;;) {
           const { done, value } = await reader.read();
-          if (done) {
-            aborts.delete(id);
-            controller.close();
-          } else controller.enqueue(value);
-        } catch (e) {
-          aborts.delete(id);
-          throw e;
+          if (done) break;
+          chunks.push(value);
+          size += value.byteLength;
+          arrived?.();
+          if (size >= READ_AHEAD_BYTES) await new Promise<void>((ok) => (taken = ok));
         }
+        end = {};
+      } catch (error) {
+        end = { error };
+      }
+      aborts.delete(id);
+      arrived?.();
+    })();
+    return new ReadableStream<Uint8Array>(
+      {
+        async pull(controller) {
+          if (!size && !end) await new Promise<void>((ok) => (arrived = ok));
+          arrived = null;
+          if (size) {
+            const all = chunks.length === 1 ? chunks[0] : new Uint8Array(size);
+            if (chunks.length > 1) {
+              let at = 0;
+              for (const c of chunks) {
+                all.set(c, at);
+                at += c.byteLength;
+              }
+            }
+            chunks = [];
+            size = 0;
+            taken?.();
+            taken = null;
+            controller.enqueue(all);
+          } else if (end && "error" in end) throw end.error;
+          else controller.close();
+        },
+        cancel(reason) {
+          aborts.delete(id);
+          taken?.();
+          return reader.cancel(reason);
+        },
       },
-      cancel(reason) {
-        aborts.delete(id);
-        return reader.cancel(reason);
-      },
-    });
+      { highWaterMark: 0 }
+    );
   };
 
   const handle = async (m: ToWorker) => {
@@ -337,6 +413,7 @@ function serve() {
         client.setInsecureHosts(hosts);
         if (timeout !== undefined) client.setConnectTimeout(timeout);
         await client.init();
+        report();
         return post({ type: "result", id: m.id, value: null });
       case "insecureHosts":
         hosts = m.hosts;
@@ -401,6 +478,8 @@ function serve() {
     try {
       await handle(data);
     } catch (e: any) {
+      // Who receives a failure asks wispState() next, to tell a dead link from a dead site.
+      report();
       if (data.type === "connect") {
         post({ type: "failed", id: data.id, error: String(e?.message ?? e) });
         post({ type: "closed", id: data.id, code: 1006, reason: "" });

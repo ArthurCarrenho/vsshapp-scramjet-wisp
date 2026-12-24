@@ -112,3 +112,81 @@ export async function reescreverDocumento(
 		},
 	});
 }
+
+// O navegador desenha o documento a cada pedaço que recebe, e o custo de cada desenho cresce com o
+// que já chegou. Aos pedaços de 64 KB, um artigo de 2 MB sairia do cache em mais de cem desenhos, e
+// o último byte esperaria por todos. O primeiro lote sai na hora, para a página aparecer; os
+// seguintes se espaçam cada vez mais, até o teto.
+const PRIMEIRO_INTERVALO_MS = 100;
+const MAIOR_INTERVALO_MS = 800;
+// O que se junta num lote, e o que espera do outro lado antes de a leitura do corpo parar.
+const MAIOR_LOTE = 4 * 1024 * 1024;
+
+/** O mesmo fluxo, em lotes. Lê adiantado, e por isso é para o Worker, onde ler não custa à página. */
+export function emLotes(corpo: ReadableStream<Uint8Array>): ReadableStream<Uint8Array> {
+	const leitor = corpo.getReader();
+	let lote: Uint8Array[] = [];
+	let tamanho = 0;
+	let intervalo = 0;
+	let ultimo = 0;
+	let relogio: ReturnType<typeof setTimeout> | null = null;
+	let acabou = false;
+	let retomar: (() => void) | null = null;
+
+	return new ReadableStream<Uint8Array>(
+		{
+			start(controller) {
+				const mandar = () => {
+					if (relogio !== null) clearTimeout(relogio);
+					relogio = null;
+					if (acabou || !tamanho) return;
+					controller.enqueue(juntar(lote));
+					lote = [];
+					tamanho = 0;
+					ultimo = performance.now();
+					intervalo = intervalo
+						? Math.min(intervalo * 2, MAIOR_INTERVALO_MS)
+						: PRIMEIRO_INTERVALO_MS;
+				};
+				(async () => {
+					try {
+						for (;;) {
+							const { done, value } = await leitor.read();
+							if (acabou) return;
+							if (done) break;
+							lote.push(value);
+							tamanho += value.byteLength;
+							const falta = ultimo + intervalo - performance.now();
+							if (falta <= 0 || tamanho > MAIOR_LOTE) mandar();
+							else relogio ??= setTimeout(mandar, falta);
+							// Com a fila cheia, o `pull` vem quando o outro lado a esvazia.
+							if ((controller.desiredSize ?? 0) < -MAIOR_LOTE)
+								await new Promise<void>((ok) => (retomar = ok));
+						}
+						mandar();
+						acabou = true;
+						controller.close();
+					} catch (erro) {
+						// O que já se reescreveu vai antes do erro, que corta o documento ali.
+						if (acabou) return;
+						mandar();
+						acabou = true;
+						controller.error(erro);
+					}
+				})();
+			},
+			pull() {
+				retomar?.();
+				retomar = null;
+			},
+			cancel(motivo) {
+				acabou = true;
+				if (relogio !== null) clearTimeout(relogio);
+				retomar?.();
+
+				return leitor.cancel(motivo);
+			},
+		},
+		{ highWaterMark: 1, size: (pedaco) => pedaco.byteLength }
+	);
+}

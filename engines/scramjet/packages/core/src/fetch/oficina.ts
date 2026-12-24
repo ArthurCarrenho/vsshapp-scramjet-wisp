@@ -7,7 +7,7 @@ import type { URLMeta } from "@rewriters/url";
 import { setWasm } from "@rewriters/wasm";
 import { rewriteWorkers } from "@rewriters/worker";
 import { _URL } from "@/shared/snapshot";
-import { reescreverDocumento } from "./documento";
+import { emLotes, reescreverDocumento } from "./documento";
 import type { MedidaDoCorpo } from "./fetch";
 import { aoEsquecer, esquecerScripts, rewriteJsDaRede } from "./scripts";
 
@@ -41,7 +41,6 @@ type Pedido = { bancada: Bancada } & (
 	| { tipo: "css"; texto: string }
 	| {
 			tipo: "documento";
-			corpo: ReadableStream<Uint8Array>;
 			contentType: string | null;
 			htmlcontext: HtmlContext;
 			injetados: string[];
@@ -53,9 +52,14 @@ type Resposta = { corpo: ArrayBuffer | ReadableStream<Uint8Array> | string; tama
 type DaPagina =
 	| { wasm: ArrayBuffer }
 	| { id: number; pedido: Pedido }
+	// O corpo de um documento vai em mensagens, à medida que chega. Um fluxo transferido pediria
+	// cada pedaço de volta à página, e o documento esperaria um turno da thread dela por pedaço.
+	| { id: number; pedaco: Uint8Array }
+	| { id: number; fim: true; erro?: string }
 	| { esquecer: true };
 type DoWorker =
 	| { pronta: true }
+	| { id: number; cancelou: true }
 	| { id: number; resposta: Resposta }
 	| { id: number; erro: string };
 
@@ -80,6 +84,7 @@ export class Oficina {
 	pronta = false;
 	private worker: Worker | null = null;
 	private esperando = new Map<number, { ok: (r: Resposta) => void; falhou: (e: Error) => void }>();
+	private corpos = new Map<number, ReadableStreamDefaultReader<Uint8Array>>();
 	private proximo = 0;
 
 	constructor(script: string, wasm: ArrayBuffer) {
@@ -91,6 +96,11 @@ export class Oficina {
 		this.worker.onmessage = ({ data }: MessageEvent<DoWorker>) => {
 			if ("pronta" in data) {
 				this.pronta = true;
+
+				return;
+			}
+			if ("cancelou" in data) {
+				this.corpos.get(data.id)?.cancel().catch(() => {});
 
 				return;
 			}
@@ -111,17 +121,34 @@ export class Oficina {
 		this.worker?.postMessage(mensagem, transfere);
 	}
 
-	private pedir(pedido: Pedido, transfere: Transferable[] = []): Promise<Resposta> {
+	private pedir(pedido: Pedido, corpo?: ReadableStream<Uint8Array>): Promise<Resposta> {
 		return new Promise((ok, falhou) => {
 			const id = this.proximo++;
 			this.esperando.set(id, { ok, falhou });
 			try {
-				this.mandar({ id, pedido }, transfere);
+				this.mandar({ id, pedido });
+				if (corpo) this.mandarCorpo(id, corpo.getReader());
 			} catch (e) {
 				this.esperando.delete(id);
 				falhou(e as Error);
 			}
 		});
+	}
+
+	private async mandarCorpo(id: number, leitor: ReadableStreamDefaultReader<Uint8Array>) {
+		this.corpos.set(id, leitor);
+		try {
+			for (;;) {
+				const { done, value } = await leitor.read();
+				if (done) break;
+				this.mandar({ id, pedaco: value });
+			}
+			this.mandar({ id, fim: true });
+		} catch (e) {
+			this.mandar({ id, fim: true, erro: e instanceof Error ? e.message : String(e) });
+		} finally {
+			this.corpos.delete(id);
+		}
 	}
 
 	/** Os bytes vão copiados: se o Worker falhar, quem chamou ainda os tem para reescrever na página. */
@@ -181,12 +208,11 @@ export class Oficina {
 			{
 				tipo: "documento",
 				bancada: bancadaDe(context, meta),
-				corpo,
 				contentType,
 				htmlcontext,
 				injetados,
 			},
-			[corpo as unknown as Transferable]
+			corpo
 		);
 		if (medida && typeof resposta.tamanho === "number") medida.tamanho = resposta.tamanho;
 
@@ -202,6 +228,7 @@ export class Oficina {
 		this.worker = null;
 		for (const { falhou } of this.esperando.values()) falhou(new Error(motivo));
 		this.esperando.clear();
+		for (const leitor of this.corpos.values()) leitor.cancel().catch(() => {});
 	}
 }
 
@@ -242,7 +269,7 @@ const emBytes = (js: string | Uint8Array): ArrayBuffer => {
 		: (js.slice().buffer as ArrayBuffer);
 };
 
-async function atender(p: Pedido): Promise<Resposta> {
+async function atender(p: Pedido, chegando?: ReadableStream<Uint8Array>): Promise<Resposta> {
 	const base = contextoDe(p.bancada);
 	const { origin, base: enderecoBase, ...resto } = p.bancada.meta as any;
 	const meta: URLMeta = { ...resto, origin: new _URL(origin), base: new _URL(enderecoBase) };
@@ -275,13 +302,16 @@ async function atender(p: Pedido): Promise<Resposta> {
 			};
 			const medida: MedidaDoCorpo = { tamanho: null };
 			const corpo = await reescreverDocumento(
-				p.corpo,
+				chegando!,
 				p.contentType,
 				new StreamingHtmlRewriter(context, meta, p.htmlcontext),
 				medida
 			);
 
-			return { corpo, tamanho: medida.tamanho };
+			return {
+				corpo: typeof corpo === "string" ? corpo : emLotes(corpo),
+				tamanho: medida.tamanho,
+			};
 		}
 	}
 }
@@ -301,15 +331,36 @@ export function servirOficina() {
 
 	const responder = (m: DoWorker, transfere: Transferable[] = []) =>
 		escopo.postMessage(m, transfere);
+	const corpos = new Map<number, ReadableStreamDefaultController<Uint8Array>>();
+	const receberCorpo = (id: number) =>
+		new ReadableStream<Uint8Array>({
+			start(controller) {
+				corpos.set(id, controller);
+			},
+			cancel() {
+				corpos.delete(id);
+				responder({ id, cancelou: true });
+			},
+		});
 	escopo.onmessage = async ({ data }: MessageEvent<DaPagina>) => {
 		if ("wasm" in data) {
 			setWasm(data.wasm);
 			responder({ pronta: true });
 		} else if ("esquecer" in data) {
 			await esquecerScripts();
+		} else if ("pedaco" in data) {
+			corpos.get(data.id)?.enqueue(data.pedaco);
+		} else if ("fim" in data) {
+			const corpo = corpos.get(data.id);
+			corpos.delete(data.id);
+			if (data.erro === undefined) corpo?.close();
+			else corpo?.error(new Error(data.erro));
 		} else {
 			try {
-				const resposta = await atender(data.pedido);
+				const resposta = await atender(
+					data.pedido,
+					data.pedido.tipo === "documento" ? receberCorpo(data.id) : undefined
+				);
 				responder(
 					{ id: data.id, resposta },
 					typeof resposta.corpo === "string" ? [] : [resposta.corpo as unknown as Transferable]
