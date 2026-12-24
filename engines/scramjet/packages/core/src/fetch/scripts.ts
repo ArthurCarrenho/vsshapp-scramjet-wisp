@@ -97,8 +97,12 @@ async function podar(cache: Cache) {
 	}
 }
 
+/** Quem mais guarda reescritas e precisa saber que elas foram esquecidas (a oficina de cada controller). */
+export const aoEsquecer = new Set<() => void>();
+
 /** Esquece toda reescrita guardada, na memória e em disco. É parte de limpar os dados dos sites. */
 export async function esquecerScripts(): Promise<void> {
+	for (const avisar of aoEsquecer) avisar();
 	naMemoria.clear();
 	tamanhoDaMemoria = 0;
 	disco = undefined;

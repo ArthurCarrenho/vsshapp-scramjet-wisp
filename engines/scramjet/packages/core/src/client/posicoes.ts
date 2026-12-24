@@ -1,4 +1,5 @@
 import type { ScramjetClient } from "@client/index";
+import { trocasDe } from "@client/shared/sourcemaps";
 import { sha256Hex } from "@/shared/sha256";
 import { quadrosCrus, mascarado } from "@client/pilha";
 
@@ -234,7 +235,7 @@ export function posicaoOriginal(
 		return null;
 	const r = registroDe(client, hash, avaliado);
 	if (!r || p < r.ini) return null;
-	const rewrites = client.box.sourcemaps[r.tag];
+	const rewrites = trocasDe(client, r.tag);
 	if (!rewrites) return null;
 	const q = p + r.d;
 	const coluna =

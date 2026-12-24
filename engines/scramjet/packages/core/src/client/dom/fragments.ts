@@ -1,4 +1,4 @@
-import { rewriteHtml } from "@rewriters/html";
+import { rewriteFragmento } from "@rewriters/html";
 import { ScramjetClient } from "@client/index";
 import { ForeignContext } from "@/shared/rewriters/html";
 import { String } from "@/shared/snapshot";
@@ -25,10 +25,10 @@ export default function (client: ScramjetClient, _self: Self) {
 				"TrustedHTML",
 				ctx.args[0],
 				(html) =>
-					rewriteHtml(html, client.context, client.meta, {
+					rewriteFragmento(html, client.context, client.meta, {
 						loadScripts: false,
 						inline: true,
-						source: client.url.href,
+						source: client.urlInterna.href,
 						apisource: "Range.prototype.createContextualFragment",
 						foreignContext: foreignContextForRange(client, ctx.this),
 					}),

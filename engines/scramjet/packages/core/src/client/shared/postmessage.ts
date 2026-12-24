@@ -184,7 +184,7 @@ export default function (client: ScramjetClient, self: Self) {
 	// na origem do motor, e o canal de mesmo nome de dois sites seria um só: a mensagem de um
 	// chegaria ao outro. O nome que vai ao navegador leva a origem do site na frente, e o `name`
 	// que o site lê é o que ele deu.
-	const origemDoCanal = () => (iswindow ? origemDe(self) : null) ?? client.url.origin;
+	const origemDoCanal = () => (iswindow ? origemDe(self) : null) ?? client.urlInterna.origin;
 	client.Proxy("BroadcastChannel", {
 		construct(ctx) {
 			const args = ctx.args as unknown[];
@@ -206,7 +206,7 @@ export default function (client: ScramjetClient, self: Self) {
 			ctx.args[0] = {
 				$scramjet$messagetype: "window",
 				// TODO: need to actually look up the broadcastchannel itself in box i think
-				$scramjet$origin: client.url.origin,
+				$scramjet$origin: client.urlInterna.origin,
 				$scramjet$data: ctx.args[0],
 			};
 		},

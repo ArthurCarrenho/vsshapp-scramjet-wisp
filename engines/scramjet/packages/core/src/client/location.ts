@@ -31,12 +31,12 @@ function localDoWorker(client: ScramjetClient, self: GlobalThis) {
 	for (const prop of URLPROPS)
 		client.Trap(`WorkerLocation.prototype.${prop}`, {
 			get(ctx) {
-				return ctx.this === falso ? client.url[prop] : ctx.get();
+				return ctx.this === falso ? client.urlInterna[prop] : ctx.get();
 			},
 		});
 	client.Proxy("WorkerLocation.prototype.toString", {
 		apply(ctx) {
-			if (ctx.this === falso) ctx.return(client.url.href);
+			if (ctx.this === falso) ctx.return(client.urlInterna.href);
 		},
 	});
 
@@ -68,7 +68,7 @@ export function createLocationProxy(client: ScramjetClient, self: GlobalThis) {
 		if (native.get) {
 			desc.get = cobrir(client, native.get, {
 				apply() {
-					return client.url[prop];
+					return client.urlInterna[prop];
 				},
 			});
 			client.box.unproxy.set(desc.get, native.get);
@@ -90,13 +90,13 @@ export function createLocationProxy(client: ScramjetClient, self: GlobalThis) {
 								type: "hashchange",
 							},
 							{
-								url: client.url.href,
+								url: client.urlInterna.href,
 							}
 						);
 
 						return;
 					}
-					const url = new _URL(client.url.href);
+					const url = new _URL(client.urlInterna.href);
 					url[prop] = args[0];
 					client.url = url;
 				},
@@ -109,7 +109,7 @@ export function createLocationProxy(client: ScramjetClient, self: GlobalThis) {
 	// functions
 	fakeLocation.toString = cobrir(client, self.location.toString, {
 		apply() {
-			return client.url.href;
+			return client.urlInterna.href;
 		},
 	});
 
@@ -130,7 +130,7 @@ export function createLocationProxy(client: ScramjetClient, self: GlobalThis) {
 						type: "location",
 					},
 					{
-						url: client.url.href,
+						url: client.urlInterna.href,
 					}
 				);
 			},
@@ -153,7 +153,7 @@ export function createLocationProxy(client: ScramjetClient, self: GlobalThis) {
 						type: "location",
 					},
 					{
-						url: client.url.href,
+						url: client.urlInterna.href,
 					}
 				);
 			},

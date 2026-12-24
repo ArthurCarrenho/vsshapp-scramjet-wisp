@@ -1,4 +1,4 @@
-import { IncrementalHtmlRewriter, rewriteHtml } from "@rewriters/html";
+import { IncrementalHtmlRewriter, rewriteFragmento } from "@rewriters/html";
 import { ScramjetClient } from "@client/index";
 import { SCRAMJETCLIENT } from "@/symbols";
 import { excecaoDoNavegador } from "@client/shared/excecao";
@@ -17,7 +17,7 @@ export default function (client: ScramjetClient, _self: Self) {
 			writer = new IncrementalHtmlRewriter(client.context, client.meta, {
 				loadScripts: false,
 				inline: true,
-				source: client.url.href,
+				source: client.urlInterna.href,
 				apisource: "Document.prototype.write",
 			});
 			client.box.writeRewriters.set(document, writer);
@@ -95,14 +95,14 @@ export default function (client: ScramjetClient, _self: Self) {
 		},
 	});
 
-	client.Proxy("Document.prototype.parseHTMLUnsafe", {
+	client.Proxy("Document.parseHTMLUnsafe", {
 		apply(ctx) {
 			const html = String(ctx.args[0]);
-			ctx.args[0] = rewriteHtml(html, client.context, client.meta, {
+			ctx.args[0] = rewriteFragmento(html, client.context, client.meta, {
 				loadScripts: false,
 				inline: true,
-				source: client.url.href,
-				apisource: "Document.prototype.parseHTMLUnsafe",
+				source: client.urlInterna.href,
+				apisource: "Document.parseHTMLUnsafe",
 			});
 		},
 	});
@@ -131,13 +131,13 @@ export default function (client: ScramjetClient, _self: Self) {
 	client.Trap("Document.prototype.domain", {
 		get(ctx) {
 			const nativo = ctx.get() as string;
-			if (ctx.this === client.global.document) return client.url.hostname;
+			if (ctx.this === client.global.document) return client.urlInterna.hostname;
 
 			return doDocumento(ctx.this, nativo, (c) => c.url.hostname);
 		},
 		set(ctx, valor) {
 			if ((client.global as any).originAgentCluster === true) ctx.set(ctx.get());
-			const host = client.url.hostname;
+			const host = client.urlInterna.hostname;
 			const pedido = String(valor).toLowerCase();
 			if (pedido !== host && !(pedido.includes(".") && host.endsWith(`.${pedido}`))) {
 				throw excecaoDoNavegador(
@@ -171,7 +171,7 @@ export default function (client: ScramjetClient, _self: Self) {
 		get() {
 			if (!client.history) return "";
 			const atual = client.history[client.history.length - 1];
-			if (atual && typeof atual.referer === "string" && atual.url === client.url.href.split("#")[0])
+			if (atual && typeof atual.referer === "string" && atual.url === client.urlInterna.href.split("#")[0])
 				return atual.referer;
 			if (client.history.length < 2) return "";
 			const lastState = client.history[client.history.length - 2];

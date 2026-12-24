@@ -120,6 +120,60 @@ function dataToBlob(url: string) {
 	return { blob, objectUrl };
 }
 
+// O endereço que uma página escreve num atributo leva só a política de referrer e a origem de quem
+// pediu, e as duas se repetem de um atributo para o outro.
+let ultimosParametros: [string, string, string] = ["", "", ""];
+
+/** A consulta que leva ao service worker o que o endereço sozinho não diz. */
+function parametros(
+	context: ScramjetContext,
+	meta: URLMeta,
+	options: RewriteUrlOptions | undefined
+): string {
+	const referrerPolicy =
+		(!options?.isModule && (options?.referrerPolicy ?? meta.referrerPolicy)) || "";
+	// specific tracking for sec-fetch-site
+	// don't send for the top level controller calling it in go()
+	const quemPede = meta.origin.origin;
+	const iniciador = quemPede !== context.prefix.origin ? quemPede : "";
+	const comum =
+		!options ||
+		(!options.isModule &&
+			!options.topFrame &&
+			!options.parentFrame &&
+			!options.isIframe &&
+			!options.mode &&
+			!options.credentials &&
+			!options.destination &&
+			!options.isolado &&
+			options.autor === undefined);
+	if (
+		comum &&
+		ultimosParametros[0] === referrerPolicy &&
+		ultimosParametros[1] === iniciador
+	)
+		return ultimosParametros[2];
+
+	const params = new _URLSearchParams();
+	if (referrerPolicy) params.set(QP.referrerPolicy, referrerPolicy);
+	if (options?.isModule) params.set(QP.isModule, "module");
+	if (options?.topFrame) params.set(QP.topFrame, options.topFrame);
+	if (options?.parentFrame) params.set(QP.parentFrame, options.parentFrame);
+	if (options?.isIframe) params.set(QP.isIframe, options.isIframe);
+	if (options?.mode) params.set(QP.mode, options.mode);
+	if (options?.credentials) params.set(QP.credentials, options.credentials);
+	if (options?.destination) params.set(QP.destination, options.destination);
+	if (options?.isolado) params.set(QP.isolado, "1");
+	if (options?.autor !== undefined) params.set(QP.autor, options.autor);
+	if (iniciador) params.set(QP.initiatorOrigin, iniciador);
+
+	const texto = params.toString();
+	const consulta = texto ? "?" + texto : "";
+	if (comum) ultimosParametros = [referrerPolicy, iniciador, consulta];
+
+	return consulta;
+}
+
 export function rewriteUrl(
 	url: string | URL,
 	context: ScramjetContext,
@@ -176,36 +230,17 @@ export function rewriteUrl(
 			return url;
 		}
 
-		const encodedHash = context.interface.codecEncode(realUrl.hash.slice(1));
-		const realHash = encodedHash ? "#" + encodedHash : "";
-		realUrl.hash = "";
-
-		const paramsInit = new _URLSearchParams();
-
-		const referrerPolicy =
-			!options?.isModule && (options?.referrerPolicy ?? meta.referrerPolicy);
-		if (referrerPolicy) paramsInit.set(QP.referrerPolicy, referrerPolicy);
-		if (options?.isModule) paramsInit.set(QP.isModule, "module");
-		if (options?.topFrame) paramsInit.set(QP.topFrame, options.topFrame);
-		if (options?.parentFrame)
-			paramsInit.set(QP.parentFrame, options.parentFrame);
-		if (options?.isIframe) paramsInit.set(QP.isIframe, options.isIframe);
-		if (options?.mode) paramsInit.set(QP.mode, options.mode);
-		if (options?.credentials)
-			paramsInit.set(QP.credentials, options.credentials);
-		if (options?.destination)
-			paramsInit.set(QP.destination, options.destination);
-		if (options?.isolado) paramsInit.set(QP.isolado, "1");
-		if (options?.autor !== undefined) paramsInit.set(QP.autor, options.autor);
-
-		// specific tracking for sec-fetch-site
-		// don't send for the top level controller calling it in go()
-		if (meta.origin.origin !== context.prefix.origin) {
-			paramsInit.set(QP.initiatorOrigin, meta.origin.origin);
+		// Tirar o fragmento faz o navegador analisar o endereço de novo, e a maioria não tem um.
+		let realHash = "";
+		const hash = realUrl.hash;
+		if (hash) {
+			realHash = "#" + context.interface.codecEncode(hash.slice(1));
+			realUrl.hash = "";
+		} else if (realUrl.href.endsWith("#")) {
+			realUrl.hash = "";
 		}
 
-		let paramstring = "";
-		if (paramsInit.toString()) paramstring = "?" + paramsInit.toString();
+		const paramstring = parametros(context, meta, options);
 
 		return (
 			context.prefix.href +

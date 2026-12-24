@@ -116,7 +116,7 @@ export default function (client: ScramjetClient) {
 			// challenges.cloudflare.com dentro de um site, enxergava o <iframe> do pai.
 			try {
 				// Um about:blank herda a origem de quem o criou.
-				if (client.url.protocol !== "about:" && pai.url.origin !== client.url.origin)
+				if (client.urlInterna.protocol !== "about:" && pai.url.origin !== client.urlInterna.origin)
 					return null;
 			} catch {
 				return null;

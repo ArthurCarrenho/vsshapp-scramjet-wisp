@@ -18,7 +18,7 @@ export default function (client: ScramjetClient, self: typeof window) {
 		const conhecida = origemDe.get(politica);
 		if (conhecida) return conhecida;
 
-		return client.url.origin;
+		return client.urlInterna.origin;
 	};
 
 	client.Trap("HTMLIFrameElement.prototype.featurePolicy", {
@@ -32,13 +32,13 @@ export default function (client: ScramjetClient, self: typeof window) {
 					"src",
 				);
 				const url = src
-					? new _URL(unrewriteUrl(src, client.context), client.url.href)
+					? new _URL(unrewriteUrl(src, client.context), client.urlInterna.href)
 					: null;
 				origemDe.set(
 					politica,
 					url && /^(https?|wss?|ftp):$/.test(url.protocol)
 						? url.origin
-						: client.url.origin,
+						: client.urlInterna.origin,
 				);
 			} catch {}
 

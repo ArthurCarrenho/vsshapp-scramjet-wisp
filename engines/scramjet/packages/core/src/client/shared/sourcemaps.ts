@@ -2,7 +2,13 @@ import {
 	Object_defineProperty,
 	Number_isSafeInteger,
 	Error,
+	Array_push,
+	Math_max,
+	Math_min,
+	TextDecoder_decode,
+	_Uint8Array,
 } from "@/shared/snapshot";
+import { base64ParaBytes } from "@/shared/util";
 import { SCRAMJETCLIENT, SCRAMJETCLIENTNAME } from "@/symbols";
 import { ProxyCtx, ScramjetClient } from "@client/index";
 import { registrarDoServiceWorker } from "@client/posicoes";
@@ -26,7 +32,11 @@ type Rewrite = {
 	  }
 );
 
-export type SourceMaps = Record<string, Rewrite[]>;
+/**
+ * De cada tag às trocas do script, ou ao mapa como chegou até alguém precisar dele: a maioria dos
+ * scripts nunca tem uma função lida como texto.
+ */
+export type SourceMaps = Record<string, Rewrite[] | string>;
 
 function getEnd(rewrite: Rewrite): number {
 	if (rewrite.type === RewriteType.Insert) {
@@ -37,56 +47,56 @@ function getEnd(rewrite: Rewrite): number {
 	throw "unreachable";
 }
 
-function base64ParaBytes(texto: string): Uint8Array {
-	const nativo = (Uint8Array as any).fromBase64;
-	if (typeof nativo === "function") return nativo(texto);
-	const bin = atob(texto);
-	const bytes = new Uint8Array(bin.length);
-	for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-
-	return bytes;
-}
-
-function registerRewrites(
-	client: ScramjetClient,
-	buf: ArrayLike<number>,
-	tag: string
-) {
+function lerMapa(mapa: ArrayLike<number> | string): Rewrite[] {
+	const buf = typeof mapa === "string" ? base64ParaBytes(mapa) : mapa;
 	const sourcemap = buf instanceof Uint8Array ? buf : Uint8Array.from(buf);
-	const view = new DataView(sourcemap.buffer);
-	const decoder = new TextDecoder("utf-8");
+	const byte = (em: number) => sourcemap[em] ?? 0;
+	const u32 = (em: number) =>
+		(byte(em) | (byte(em + 1) << 8) | (byte(em + 2) << 16) | (byte(em + 3) << 24)) >>> 0;
 
+	// O mapa se lê depois que o site rodou, e ele pode ter trocado o `push` das listas, o `subarray`
+	// dos bytes ou o `decode` do `TextDecoder`: daqui em diante só valem as cópias do motor.
 	const rewrites: Rewrite[] = [];
 
-	const rewritelen = view.getUint32(0, true);
+	const rewritelen = u32(0);
 	let cursor = 4;
 	for (let i = 0; i < rewritelen; i++) {
-		const start = view.getUint32(cursor, true);
+		const start = u32(cursor);
 		cursor += 4;
-		const size = view.getUint32(cursor, true);
+		const size = u32(cursor);
 		cursor += 4;
 
-		const type = view.getUint8(cursor) as RewriteType;
+		const type = byte(cursor) as RewriteType;
 		cursor += 1;
 
 		if (type == RewriteType.Insert) {
-			rewrites.push({ type, start, size });
+			Array_push(rewrites, { type, start, size });
 		} else if (type == RewriteType.Replace) {
 			const end = start + size;
 
-			const oldLen = view.getUint32(cursor, true);
+			const oldLen = u32(cursor);
 			cursor += 4;
 
-			const oldStr = decoder.decode(
-				sourcemap.subarray(cursor, cursor + oldLen)
-			);
+			// Cortado no fim do mapa: um comprimento que passa dele traz só o que existe.
+			const ha = Math_min(oldLen, Math_max(0, sourcemap.length - cursor));
+			const trecho = new _Uint8Array(ha);
+			for (let b = 0; b < ha; b++) trecho[b] = byte(cursor + b);
+			const oldStr = TextDecoder_decode(trecho);
 
-			rewrites.push({ type, start, end, str: oldStr });
+			Array_push(rewrites, { type, start, end, str: oldStr });
 			cursor += oldLen;
 		}
 	}
 
-	client.box.sourcemaps[tag] = rewrites;
+	return rewrites;
+}
+
+/** As trocas do script de `tag`, lidas do mapa na primeira vez que alguém precisa delas. */
+export function trocasDe(client: ScramjetClient, tag: string): Rewrite[] | undefined {
+	const guardado = client.box.sourcemaps[tag];
+	if (typeof guardado !== "string") return guardado;
+
+	return (client.box.sourcemaps[tag] = lerMapa(guardado));
 }
 
 const SCRAMTAG = "/*scramtag ";
@@ -132,7 +142,7 @@ function doUnrewrite(
 
 	const fnStart = tagStart - tagOffset;
 	const fnEnd = fnStart + stringified.length;
-	const rewrites = client.box.sourcemaps[tag];
+	const rewrites = trocasDe(client, tag);
 
 	if (!rewrites) {
 		dbg.warn("failed to get rewrites for tag", tag);
@@ -187,10 +197,7 @@ export default function (client: ScramjetClient, self: Self) {
 			// O service worker manda o mapa em base64; o cache de reescrita do cliente, como array.
 			// A mesma reescrita pedida de novo (o cache de `rewriters/js.ts`) traz a mesma tag, e o
 			// mapa dela já está registrado.
-			if (!client.box.sourcemaps[tag]) {
-				const buf = typeof mapa === "string" ? base64ParaBytes(mapa) : mapa;
-				registerRewrites(client, buf, tag);
-			}
+			client.box.sourcemaps[tag] ??= typeof mapa === "string" ? mapa : lerMapa(mapa);
 			client.box.mapas.ultimaTag = tag;
 			// A chamada que o service worker escreveu no começo do script diz qual script é este.
 			if (linha !== -1 && client.flagEnabled("cleanErrors"))

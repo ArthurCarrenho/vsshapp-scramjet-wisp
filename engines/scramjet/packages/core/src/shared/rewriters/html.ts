@@ -22,7 +22,9 @@ import {
 	String_fromCodePoint,
 	btoa,
 	_URL,
+	_Map,
 } from "@/shared/snapshot";
+import { trazAlgumNome } from "@rewriters/triagem";
 import { flagEnabled } from "..";
 import {
 	getScriptBlockTypeString,
@@ -615,7 +617,39 @@ export function rewriteHtml(
 // 	origin?: URL;
 // };
 
+let maiorNome = 0;
+
+/**
+ * vssh fork: `rewriteHtml` para o HTML que a página entrega inteiro (`innerHTML`, `DOMParser`,
+ * `insertAdjacentHTML`). O modelo que um framework desenha quase nunca traz endereço, evento, script
+ * ou folha, e esse vai ao navegador como o site o escreveu, sem análise nem serialização. O
+ * `document.write` fica fora: um pedaço dele pode acabar no meio de um nome.
+ */
+export function rewriteFragmento(
+	html: string,
+	context: ScramjetContext,
+	meta: URLMeta,
+	htmlcontext: HtmlContext
+): string {
+	const nomes = regrasPorAtributo();
+	if (maiorNome === 0)
+		nomes.forEach((_, nome) => {
+			if (nome.length > maiorNome) maiorNome = nome.length;
+		});
+	if (!temHooksDeHtml(context) && !trazAlgumNome(html, nomes, maiorNome)) return html;
+
+	return rewriteHtml(html, context, meta, htmlcontext);
+}
+
+/** Se a reescrita pode ter trocado o atributo `nome`, e guardado o do site em `scramjet-attr-`. */
+export function atributoReescrito(nome: string): boolean {
+	return regrasPorAtributo().has(nome) || regrasPorAtributo().has(nome.toLowerCase());
+}
+
 export function unrewriteHtml(html: string, foreignContext?: ForeignContext) {
+	// Sem atributo guardado não há o que desfazer, e a serialização do navegador é a do site.
+	if (html.indexOf("scramjet-attr-") < 0) return html;
+
 	const handler = new DomHandler((err, dom) => dom);
 	const parser = new Parser(handler, {
 		startingForeignContext: foreignContext,
@@ -694,12 +728,12 @@ export function rewriteImportMap(json: string, context: ScramjetContext, meta: U
 	return JSON_stringify(map);
 }
 
-let indiceDeRegras: Map<string, [number, number][]> | null = null;
+let indiceDeRegras: InstanceType<typeof _Map<string, [number, number][]>> | null = null;
 
 /** De cada nome de atributo para as regras de `htmlRules` que o reescrevem: [regra, posição da chave]. */
-function regrasPorAtributo(): Map<string, [number, number][]> {
+function regrasPorAtributo() {
 	if (indiceDeRegras) return indiceDeRegras;
-	const indice = new Map<string, [number, number][]>();
+	const indice = new _Map<string, [number, number][]>([]);
 	htmlRules.forEach((rule, i) => {
 		let k = 0;
 		for (const attr in rule) {
@@ -714,6 +748,19 @@ function regrasPorAtributo(): Map<string, [number, number][]> {
 	});
 
 	return (indiceDeRegras = indice);
+}
+
+/** A regra de `htmlRules` que reescreve o atributo `nome` num elemento `tag`, ou nenhuma. */
+export function regraDoAtributo(nome: string, tag: string) {
+	const lista = regrasPorAtributo().get(nome.toLowerCase());
+	if (!lista) return undefined;
+	for (const [i] of lista) {
+		const seletor = htmlRules[i][nome.toLowerCase()];
+		if (seletor === "*" || (typeof seletor === "object" && seletor.includes(tag)))
+			return htmlRules[i];
+	}
+
+	return undefined;
 }
 
 function traverseParsedHtml(

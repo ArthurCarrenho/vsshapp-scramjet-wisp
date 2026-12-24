@@ -132,7 +132,7 @@ export default function (client: ScramjetClient, _self: Self) {
 	// Um recurso de outra origem sem `Timing-Allow-Origin` mostra só o início e o fim.
 	const fechado = (entrada: any, rede: Rede) =>
 		!rede.t &&
-		rede.url.origin !== client.url.origin &&
+		rede.url.origin !== client.urlInterna.origin &&
 		entrada.entryType === "resource";
 	const codificado = (rede: Rede, nativo: number) => {
 		if (rede.e !== null) return rede.e;
@@ -237,7 +237,7 @@ export default function (client: ScramjetClient, _self: Self) {
 		client.Trap("PerformanceTiming.prototype.secureConnectionStart", {
 			get(ctx) {
 				const nativo = ctx.get() as number;
-				if (nativo || client.url.protocol !== "https:") return nativo;
+				if (nativo || client.urlInterna.protocol !== "https:") return nativo;
 
 				return (ctx.this as any).connectStart;
 			},

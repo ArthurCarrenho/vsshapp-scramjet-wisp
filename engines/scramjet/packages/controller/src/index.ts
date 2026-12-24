@@ -7,6 +7,7 @@ import { deepmerge } from "@fastify/deepmerge";
 import {
 	CookieJar,
 	defaultConfig as scramjetDefaultConfig,
+	Oficina,
 	rewriteUrl,
 	ScramjetFetchHandler,
 	ScramjetHeaders,
@@ -291,6 +292,12 @@ export class Controller {
 	private cookieSyncDirty = true;
 	private cookieSyncChannel = new BroadcastChannel(BROADCASTCHANNEL_NAME);
 
+	/**
+	 * vssh fork: o Worker que reescreve o que vem da rede, um para todos os quadros (ver `oficina.ts`
+	 * no core). Ele sobe junto com o controller, e o `wait()` não o espera: até ele responder, a
+	 * reescrita acontece aqui.
+	 */
+	private oficina: Oficina | null = null;
 	private wasmAlreadyFetched = false;
 	private wasmPayload: string | null = null;
 	private onTabChannelMessage: (e: MessageEvent) => void = (e) => {
@@ -315,7 +322,10 @@ export class Controller {
 		}
 
 		const resp = await fetch(this.config.wasmPath);
-		setWasm(await resp.arrayBuffer());
+		const wasm = await resp.arrayBuffer();
+		setWasm(wasm);
+		this.oficina = new Oficina(new URL(this.config.scramjetPath, location.href).href, wasm);
+		for (const frame of this.frames) frame.fetchHandler.oficina = this.oficina;
 		this.wasmAlreadyFetched = true;
 	}
 
@@ -733,6 +743,10 @@ export class Controller {
 		}
 	}
 
+	get oficinaAtual(): Oficina | undefined {
+		return this.oficina ?? undefined;
+	}
+
 	createFrame(element?: HTMLIFrameElement, options: FrameOptions = {}): Frame {
 		if (!this.ready) {
 			throw new Error(
@@ -917,6 +931,8 @@ export class Frame {
 				return BareResponse.fromNativeResponse(await fetch(url));
 			},
 		});
+
+		this.fetchHandler.oficina = controller.oficinaAtual;
 
 		this.hooks = {
 			fetch: this.fetchHandler.hooks.fetch,

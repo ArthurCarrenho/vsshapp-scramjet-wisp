@@ -14,6 +14,8 @@ import { doHandleFetch } from "./fetch";
 import { _URL, _Map } from "@/shared/snapshot";
 
 export { esquecerScripts } from "./scripts";
+export { Oficina } from "./oficina";
+import type { Oficina } from "./oficina";
 
 export interface ScramjetFetchRequest {
 	rawUrl: URL;
@@ -127,6 +129,9 @@ export class ScramjetFetchHandler extends EventTarget {
 	 * cache de páginas, porque é o mesmo dado do site, sob a mesma preferência da pessoa.
 	 */
 	public guardarScripts = false;
+
+	/** vssh fork: o Worker que reescreve o que vem da rede (ver `oficina.ts`). */
+	public oficina?: Oficina;
 
 	public trackedClients = new _Map<string, ScramjetFetchTrackedClient>();
 

@@ -23,7 +23,9 @@
 			const testframe = document.getElementById("testframe");
 			const reloadBtn = document.getElementById("reload-btn");
 			const { Controller } = $scramjetController;
-			const LibcurlClient = window.LibcurlTransport.LibcurlClient;
+			// A produção roda o libcurl num Worker; um transporte sem ele, na página.
+			const LibcurlClient =
+				window.LibcurlTransport.LibcurlWorkerClient ?? window.LibcurlTransport.LibcurlClient;
 
 			let controller;
 			let scramjetFrame;

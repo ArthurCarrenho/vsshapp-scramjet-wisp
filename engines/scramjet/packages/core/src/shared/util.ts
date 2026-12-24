@@ -25,6 +25,19 @@ export const bytesToBase64: (bytes: Uint8Array) => string =
 		? (bytes) => bytesToBase64Native.call(bytes)
 		: bytesToBase64Fallback;
 
+const base64Nativo: ((texto: string) => Uint8Array) | undefined = (
+	Uint8Array as any
+).fromBase64;
+
+export function base64ParaBytes(texto: string): Uint8Array {
+	if (typeof base64Nativo === "function") return base64Nativo.call(Uint8Array, texto);
+	const bin = atob(texto);
+	const bytes = new Uint8Array(bin.length);
+	for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+
+	return bytes;
+}
+
 export function base64Encode(text: string) {
 	return btoa(
 		TextEncoder_encode(text)

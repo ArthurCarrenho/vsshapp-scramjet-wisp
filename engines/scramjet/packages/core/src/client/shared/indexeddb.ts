@@ -4,7 +4,7 @@ import { String } from "@/shared/snapshot";
 export default function (client: ScramjetClient) {
 	client.Proxy("IDBFactory.prototype.open", {
 		apply(ctx) {
-			ctx.args[0] = `${client.url.origin}@${ctx.args[0]}`;
+			ctx.args[0] = `${client.urlInterna.origin}@${ctx.args[0]}`;
 		},
 	});
 
@@ -14,13 +14,13 @@ export default function (client: ScramjetClient) {
 	// pelo proxy, cada um com a origem na frente.
 	client.Proxy("IDBFactory.prototype.deleteDatabase", {
 		apply(ctx) {
-			ctx.args[0] = `${client.url.origin}@${ctx.args[0]}`;
+			ctx.args[0] = `${client.urlInterna.origin}@${ctx.args[0]}`;
 		},
 	});
 
 	client.Proxy("IDBFactory.prototype.databases", {
 		apply(ctx) {
-			const prefixo = `${client.url.origin}@`;
+			const prefixo = `${client.urlInterna.origin}@`;
 			const lista: Promise<IDBDatabaseInfo[]> = ctx.call();
 			ctx.return(
 				lista.then((bancos) =>

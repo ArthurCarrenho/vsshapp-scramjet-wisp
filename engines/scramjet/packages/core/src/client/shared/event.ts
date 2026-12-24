@@ -107,7 +107,7 @@ export default function (client: ScramjetClient, self: Self) {
 								hospedeiro = hospedeiro.slice(0, -portaPadrao.length);
 							alvoOrigem = esquema + "://" + hospedeiro;
 						}
-						if (alvoOrigem !== client.url.origin) {
+						if (alvoOrigem !== client.urlInterna.origin) {
 							return false;
 						}
 					}
@@ -145,7 +145,7 @@ export default function (client: ScramjetClient, self: Self) {
 					}
 				}
 
-				return client.url.origin;
+				return client.urlInterna.origin;
 			},
 			data() {
 				if (typeof this.data === "object" && "$scramjet$data" in this.data)

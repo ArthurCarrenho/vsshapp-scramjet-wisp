@@ -10,6 +10,9 @@ import {
 	String,
 	_URL, _ProxyNativo } from "@/shared/snapshot";
 
+// Toda leitura do storage pergunta a partição, e a origem quase nunca muda entre duas delas.
+let ultimaParticao: [string, string] = ["", ""];
+
 /**
  * O prefixo que separa, no storage da origem do motor, as chaves de cada site: o host da origem
  * que o site vê, mais `@`. Um quadro `about:blank` ou `srcdoc` herda a origem de quem o criou, e
@@ -19,10 +22,14 @@ import {
 export function particaoDoStorage(client: ScramjetClient, self: any): string {
 	try {
 		const origem = origemDe(self);
-		if (origem) return new _URL(origem).host + "@";
+		if (origem) {
+			if (ultimaParticao[0] !== origem) ultimaParticao = [origem, new _URL(origem).host + "@"];
+
+			return ultimaParticao[1];
+		}
 	} catch {}
 
-	return client.url.host + "@";
+	return client.urlInterna.host + "@";
 }
 
 export default function (client: ScramjetClient, self: Self) {

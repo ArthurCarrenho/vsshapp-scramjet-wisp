@@ -7,7 +7,7 @@ import { ScramjetClient } from "@client/index";
 export default function (client: ScramjetClient) {
 	client.Trap("origin", {
 		get() {
-			return client.url.origin;
+			return client.urlInterna.origin;
 		},
 		set() {
 			return false;

@@ -89,6 +89,9 @@ if (REWRITERWASM) {
 	setWasm(Uint8Array.from(atob(REWRITERWASM), (c) => c.charCodeAt(0)));
 }
 
+import { servirOficina } from "./fetch/oficina";
+servirOficina();
+
 export * from "./symbols";
 export * from "./types";
 export * from "./Tap";

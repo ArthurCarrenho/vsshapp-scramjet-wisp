@@ -41,7 +41,7 @@ export default function (client: ScramjetClient, self: Self) {
 		try {
 			const destino = new _URL(String(evento.destination.url));
 
-			return destino.origin === client.url.origin;
+			return destino.origin === client.urlInterna.origin;
 		} catch {
 			return false;
 		}
@@ -58,7 +58,7 @@ export default function (client: ScramjetClient, self: Self) {
 			const destino = String((ctx.this as any).destination.url);
 			throw excecaoDoNavegador(
 				client,
-				`Failed to execute 'intercept' on 'NavigateEvent': A navigation with URL '${destino}' cannot be intercepted by in a window with origin '${client.url.origin}'.`,
+				`Failed to execute 'intercept' on 'NavigateEvent': A navigation with URL '${destino}' cannot be intercepted by in a window with origin '${client.urlInterna.origin}'.`,
 				"SecurityError"
 			);
 		},
