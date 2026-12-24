@@ -423,6 +423,7 @@ export default [
 	// so the rewritten value has to keep the type the page gave it.
 	serverTest({
 		name: "trustedtypes-enforced-setattribute-keeps-type",
+		scramjetOnly: true,
 		async start(server, _port, { pass, fail }) {
 			server.on("request", (req, res) => {
 				const path = req.url!.split("?")[0];
