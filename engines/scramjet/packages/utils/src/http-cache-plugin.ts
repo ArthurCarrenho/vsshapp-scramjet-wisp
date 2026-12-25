@@ -27,21 +27,19 @@
 //     partial responses outright.
 //   - `Cache-Control: no-store` and `Vary: *` opt out.
 //   - Freshness:
-//       1. `Cache-Control: s-maxage` (private cache treats this same as
-//          max-age),
-//       2. `Cache-Control: max-age`,
-//       3. `Expires`,
+//       1. `Cache-Control: max-age` (`s-maxage` is for shared caches),
+//       2. `Expires`,
+//       3. 300, 301, 308 and 410 without either stay fresh, as in Chrome,
 //       4. heuristic 10% × (Date - Last-Modified) per RFC 9111 §4.2.2.
 //   - `Cache-Control: no-cache` / `Pragma: no-cache` / `Cache-Control:
 //     immutable` are honoured.
 //   - `Vary` is honoured by storing one entry per (URL × selected-headers)
 //     pair via the underlying Cache API's built-in matching.
 //
-// 304 revalidation isn't handled here yet -- stale entries fall through to
-// a full refetch. Adding it cleanly requires a hook position that lets us
-// substitute the cached body AFTER the network 304 arrives but BEFORE
-// `rewriteBody` runs, without going through `rewriteBody` again. That can
-// come later.
+// vssh fork: a stale entry with an `ETag` or a `Last-Modified` goes to the network
+// as a conditional request, and a 304 is answered with the stored body. Within
+// `stale-while-revalidate`, the stored body answers at once and the same
+// conditional request runs behind it.
 
 import {
 	BareResponse,
@@ -66,6 +64,9 @@ const STORED_AT_HEADER = "x-sj-cached-at";
 const DEFAULT_CACHEABLE_STATUSES = new Set([
 	200, 203, 204, 300, 301, 308, 404, 405, 410, 414, 501,
 ]);
+
+/** Permanent answers, which Chrome keeps for as long as nothing says otherwise. */
+const IMPLICITLY_FRESH_STATUSES = new Set([300, 301, 308, 410]);
 
 /**
  * Statuses for which the Fetch spec forbids a body. The Response constructor
@@ -120,15 +121,15 @@ function parseCacheControl(value: string | null): CacheControlDirectives {
 }
 
 /**
- * RFC 9111 §4.2.1 freshness lifetime calculation, simplified for a private
- * cache (so s-maxage is treated identically to max-age).
+ * RFC 9111 §4.2.1 freshness lifetime calculation for a private cache, which
+ * does not read s-maxage.
  */
 function freshnessLifetimeSeconds(
 	headers: Headers,
 	cc: CacheControlDirectives,
-	dateMs: number
+	dateMs: number,
+	status: number
 ): number | null {
-	if (cc["s-maxage"] !== undefined) return cc["s-maxage"];
 	if (cc["max-age"] !== undefined) return cc["max-age"];
 
 	const expires = headers.get("expires");
@@ -138,6 +139,9 @@ function freshnessLifetimeSeconds(
 			return Math.max(0, (expMs - dateMs) / 1000);
 		}
 	}
+
+	if (cc["must-revalidate"]) return null;
+	if (IMPLICITLY_FRESH_STATUSES.has(status)) return Infinity;
 
 	const lastModified = headers.get("last-modified");
 	if (lastModified) {
@@ -192,11 +196,63 @@ function responseIsStorable(
 // player; e uma resposta acima do teto ocuparia a cota da origem inteira, que o Chrome despeja de
 // uma vez quando o disco aperta (o `localStorage` junto). O tamanho declarado decide aqui; o que
 // chega sem `Content-Length` é medido enquanto o cache lê (`guardar`).
-function foraDoCache(headers: Headers, tetoBytes: number): boolean {
-	if (/attachment/i.test(headers.get("content-disposition") ?? "")) return true;
+//
+// O `attachment` só é download numa navegação. O Google o manda nos scripts de anúncio
+// (`filename="f.txt"`), e ali o navegador o ignora.
+function foraDoCache(headers: Headers, tetoBytes: number, destino: string): boolean {
+	if (
+		!DESTINOS_SEM_DOWNLOAD.has(destino) &&
+		/attachment/i.test(headers.get("content-disposition") ?? "")
+	)
+		return true;
 	if (/^(video|audio)\//i.test(headers.get("content-type") ?? "")) return true;
 	const declarado = Number(headers.get("content-length"));
 	return Number.isFinite(declarado) && declarado > tetoBytes;
+}
+
+const DESTINOS_SEM_DOWNLOAD = new Set(["script", "style", "image", "font", "worker", "sharedworker"]);
+
+// ─── a revalidação ──────────────────────────────────────────────────────────────────────────
+
+/** Um pedido em que o próprio site pergunta se mudou: a resposta, o 304 inclusive, é dele. */
+const CONDICIONAIS = [
+	"if-none-match",
+	"if-modified-since",
+	"if-match",
+	"if-unmodified-since",
+	"if-range",
+];
+
+function siteRevalida(headers: ScramjetHeaders): boolean {
+	return CONDICIONAIS.some((nome) => headers.has(nome));
+}
+
+/** Os cabeçalhos da pergunta "mudou desde esta cópia?"; `null` quando a cópia não tem validador. */
+function perguntaDe(guardada: Response): [string, string][] | null {
+	const etag = guardada.headers.get("etag");
+	const data = guardada.headers.get("last-modified");
+	const pergunta: [string, string][] = [];
+	if (etag) pergunta.push(["If-None-Match", etag]);
+	if (data) pergunta.push(["If-Modified-Since", data]);
+
+	return pergunta.length ? pergunta : null;
+}
+
+// O que descreve o corpo é o da cópia guardada: o 304 não traz corpo, e um servidor que manda estes
+// cabeçalhos nele descreve o corpo que não mandou.
+const DO_CORPO = /^(content-(length|encoding|type|range)|transfer-encoding|connection|set-cookie)$/i;
+
+/** Os cabeçalhos da cópia, atualizados pelos do 304 (RFC 9111 §3.2). */
+function juntarCabecalhos(
+	guardada: Response,
+	do304: ReadonlyArray<readonly [string, string]>
+): Headers {
+	const juntos = strippedHeadersFromStored(guardada);
+	const novos = nativeHeadersFromRaw(do304.filter(([nome]) => !DO_CORPO.test(nome)));
+	juntos.delete("age");
+	novos.forEach((valor, nome) => juntos.set(nome, valor));
+
+	return juntos;
 }
 
 /** Build a synthetic cache-key Request keyed by the *underlying* URL. */
@@ -329,6 +385,10 @@ export class HttpCachePlugin extends ManagedPlugin {
 	// preresponse hook below knows not to re-store them. WeakMap keys are
 	// the request objects so entries clean themselves up automatically.
 	private cameFromCache = new WeakMap<ScramjetFetchRequest, true>();
+	/** vssh fork: a cópia de cada pedido que foi à rede perguntando se ela mudou. */
+	private perguntando = new WeakMap<ScramjetFetchRequest, { guardada: Response; chave: Request }>();
+	/** As entradas que se atualizam por trás de uma resposta já dada. */
+	private porTras = new Set<string>();
 
 	constructor(options: HttpCachePluginOptions = {}) {
 		super("scramjet-http-cache", []);
@@ -402,6 +462,86 @@ export class HttpCachePlugin extends ManagedPlugin {
 		for (let i = 0; i < excesso; i++) await cache.delete(chaves[i]);
 	}
 
+	/**
+	 * vssh fork: o 304 renova a cópia. Uma que nasce vencida (`max-age=0`, `no-cache`) não ganha nada
+	 * com a regravação, e a de um documento custaria o corpo inteiro a cada visita.
+	 */
+	private async renovar(chave: Request, status: number, cabecalhos: Headers): Promise<void> {
+		const cc = parseCacheControl(cabecalhos.get("cache-control"));
+		const agora = Date.now();
+		const vale = freshnessLifetimeSeconds(cabecalhos, cc, agora, status);
+		if (cc["no-store"] || cc["no-cache"] || !vale) return;
+		const guardavel = new Headers(cabecalhos);
+		guardavel.set(STORED_AT_HEADER, String(agora));
+		const cache = await this.openCache();
+		// O corpo vem do cache: o da cópia em mãos é da página, e um `clone()` o seguraria na memória.
+		const copia = await cache.match(chave);
+		if (!copia || NULL_BODY_STATUSES.has(copia.status)) return;
+		await cache.put(
+			chave,
+			new Response(copia.body, {
+				status: copia.status,
+				statusText: copia.statusText,
+				headers: guardavel,
+			})
+		);
+	}
+
+	/** vssh fork: atualiza a cópia que já respondeu (`stale-while-revalidate`). */
+	private async atualizarPorTras(
+		frame: Frame,
+		client: { fetch(url: URL, init: any): Promise<BareResponse> },
+		url: URL,
+		init: any,
+		destino: string,
+		chave: Request,
+		// Só os cabeçalhos dela são lidos: o corpo está com a página.
+		copia: Response
+	): Promise<void> {
+		if (this.porTras.has(chave.url)) return;
+		this.porTras.add(chave.url);
+		try {
+			const resposta = await client.fetch(url, {
+				...init,
+				headers: [...init.headers, ...(perguntaDe(copia) ?? [])],
+			});
+			const { fetchHandler } = frame;
+			const cookies = resposta.rawHeaders
+				.filter(([nome]) => nome.toLowerCase() === "set-cookie")
+				.map(([, cookie]) => ({ url, cookie }));
+			for (const { cookie } of cookies)
+				fetchHandler.context.cookieJar.setCookies(cookie, url);
+			if (cookies.length)
+				await fetchHandler.sendSetCookie(cookies, { destination: destino as RequestDestination });
+
+			if (resposta.status === 304) {
+				await this.renovar(chave, copia.status, juntarCabecalhos(copia, resposta.rawHeaders));
+
+				return;
+			}
+			const cabecalhos = nativeHeadersFromRaw(resposta.rawHeaders);
+			if (
+				!responseIsStorable(resposta.status, cabecalhos, "GET") ||
+				foraDoCache(cabecalhos, this.maxEntryBytes, destino)
+			) {
+				await resposta.body?.cancel();
+
+				return;
+			}
+			await this.guardar(
+				chave,
+				resposta.body,
+				resposta.status,
+				resposta.statusText,
+				resposta.rawHeaders
+			);
+		} catch {
+			// A cópia já respondeu; o próximo pedido tenta de novo.
+		} finally {
+			this.porTras.delete(chave.url);
+		}
+	}
+
 	/** Lazy-open the underlying Cache. Memoized for the plugin's lifetime. */
 	private openCache(): Promise<Cache> {
 		if (!this.cachePromise) {
@@ -426,11 +566,11 @@ export class HttpCachePlugin extends ManagedPlugin {
 			if (reqCache === "no-store" || reqCache === "reload") return;
 			// Don't undo an earlyResponse another plugin already set.
 			if (props.earlyResponse) return;
+			if (siteRevalida(req.initialHeaders)) return;
 
 			const cache = await this.openCache();
-			const stored = await cache.match(
-				buildCacheKeyRequest(ctx.parsed.url.href, req.initialHeaders)
-			);
+			const chave = buildCacheKeyRequest(ctx.parsed.url.href, req.initialHeaders);
+			const stored = await cache.match(chave);
 			if (!stored) {
 				return;
 			}
@@ -456,7 +596,12 @@ export class HttpCachePlugin extends ManagedPlugin {
 				return storedAt || Date.now();
 			})();
 
-			const lifetime = freshnessLifetimeSeconds(stored.headers, cc, dateMs);
+			const lifetime = freshnessLifetimeSeconds(
+				stored.headers,
+				cc,
+				dateMs,
+				stored.status
+			);
 			const age = currentAgeSeconds(stored.headers, storedAt);
 			const fresh =
 				!mustRevalidateBeforeUse && lifetime !== null && age < lifetime;
@@ -469,8 +614,33 @@ export class HttpCachePlugin extends ManagedPlugin {
 				reqCache !== "reload";
 
 			if (!fresh && !immutable) {
-				// Stale; fall through to the network. (TODO: 304 revalidation.)
-				return;
+				const tolera = cc["stale-while-revalidate"] ?? 0;
+				const documento = ["document", "iframe", "frame"].includes(ctx.parsed.destination);
+				if (
+					mustRevalidateBeforeUse ||
+					documento ||
+					req.method !== "GET" ||
+					lifetime === null ||
+					age >= lifetime + tolera
+				) {
+					// Vencida: a rede responde, e um 304 devolve esta cópia no `preresponse`.
+					const pergunta = req.method === "GET" ? perguntaDe(stored) : null;
+					if (pergunta) {
+						props.init.headers = [...(props.init.headers as [string, string][]), ...pergunta];
+						this.perguntando.set(req, { guardada: stored, chave });
+					}
+
+					return;
+				}
+				void this.atualizarPorTras(
+					frame,
+					ctx.client,
+					props.url,
+					props.init,
+					ctx.parsed.destination,
+					chave,
+					stored
+				);
 			}
 
 			// Build a BareResponse around the stored bytes/headers and hand
@@ -511,13 +681,42 @@ export class HttpCachePlugin extends ManagedPlugin {
 				return;
 			}
 
+			const pergunta = this.perguntando.get(req);
+			this.perguntando.delete(req);
+			if (pergunta && props.response.status === 304) {
+				const { guardada, chave } = pergunta;
+				const do304 = props.response;
+				const cabecalhos = juntarCabecalhos(guardada, do304.rawHeaders);
+				const vazio = NULL_BODY_STATUSES.has(guardada.status);
+				void this.renovar(chave, guardada.status, cabecalhos).catch((err) =>
+					console.warn("[scramjet-http-cache] cache.put failed:", err)
+				);
+				const copia = BareResponse.fromNativeResponse(
+					new Response(vazio ? null : guardada.body, {
+						status: guardada.status,
+						statusText: guardada.statusText,
+						headers: cabecalhos,
+					})
+				);
+				copia.url = do304.url;
+				// Um `Response` não aceita `Set-Cookie`, e o 304 pode trazer um.
+				copia.rawHeaders = [
+					...copia.rawHeaders,
+					...do304.rawHeaders.filter(([nome]) => nome.toLowerCase() === "set-cookie"),
+				];
+				props.response = copia;
+
+				return;
+			}
+
 			if ((req.cache as string) === "no-store") return;
 			if (!isCacheableMethod(req.method)) return;
+			if (siteRevalida(req.initialHeaders)) return;
 
 			const original = props.response;
 			const headers = nativeHeadersFromRaw(original.rawHeaders);
 			if (!responseIsStorable(original.status, headers, req.method)) return;
-			if (foraDoCache(headers, this.maxEntryBytes)) return;
+			if (foraDoCache(headers, this.maxEntryBytes, ctx.parsed.destination)) return;
 
 			const cacheKey = buildCacheKeyRequest(
 				ctx.parsed.url.href,

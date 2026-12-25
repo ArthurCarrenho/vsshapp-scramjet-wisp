@@ -16,7 +16,8 @@ export function normalizeContentType(
 }
 
 export function isRedirect(response: BareResponse) {
-	return response.status >= 300 && response.status < 400;
+	// vssh fork: os status que o Fetch segue. O 304 e o 300 não levam a outro endereço.
+	return [301, 302, 303, 307, 308].includes(response.status) && response.headers.has("location");
 }
 
 export function isDocument(parsed: ScramjetFetchParsed) {

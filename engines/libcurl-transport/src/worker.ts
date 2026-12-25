@@ -150,6 +150,12 @@ export class LibcurlWorkerClient implements ProxyTransport {
     };
     worker.onerror = (e) => {
       e.preventDefault();
+      // An exception that nobody caught leaves the Worker running, with every other request in it.
+      // Only a script that never started or a wasm that trapped needs another Worker.
+      if (this.answered && !/RuntimeError/.test(e.message)) {
+        console.error("libcurl: uncaught in the transport worker:", e.message);
+        return;
+      }
       this.drop(worker, new Error(e.message || "the transport worker failed"));
     };
     this.worker = worker;
