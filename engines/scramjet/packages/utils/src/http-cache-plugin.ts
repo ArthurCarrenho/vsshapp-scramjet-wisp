@@ -666,6 +666,7 @@ export class HttpCachePlugin extends ManagedPlugin {
 				})
 			);
 
+			(earlyResponse as { doCache?: boolean }).doCache = true;
 			this.cameFromCache.set(req, true);
 			props.earlyResponse = earlyResponse;
 		});
@@ -699,6 +700,7 @@ export class HttpCachePlugin extends ManagedPlugin {
 					})
 				);
 				copia.url = do304.url;
+				(copia as { doCache?: boolean }).doCache = true;
 				// Um `Response` não aceita `Set-Cookie`, e o 304 pode trazer um.
 				copia.rawHeaders = [
 					...copia.rawHeaders,

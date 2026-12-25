@@ -390,6 +390,13 @@ export class ScramjetClient {
 		let metasContadas = -1;
 		let metaDaPolitica: Element | null = null;
 		let baseGuardada: [string, string, _URL] | null = null;
+		// Lidos aqui, antes de as armadilhas do documento entrarem no lugar dos dois. Sem `<base>`, o
+		// `baseURI` nativo é o próprio endereço do documento, e o navegador responde isso sem percorrer
+		// a árvore. A coleção de `<base>` é refeita a cada mudança no documento.
+		if (iswindow) {
+			void this.descriptors.store["Node.prototype.baseURI"];
+			void this.descriptors.store["Document.prototype.URL"];
+		}
 		this.meta = {
 			get origin() {
 				return client.urlInterna;
@@ -397,7 +404,11 @@ export class ScramjetClient {
 			recusaImagem: (url: string) => cspRecusa(client, "img-src", url),
 			get base() {
 				const doSite = client.urlInterna;
-				if (iswindow) {
+				if (
+					iswindow &&
+					client.descriptors.get("Node.prototype.baseURI", client.global.document) !==
+						client.descriptors.get("Document.prototype.URL", client.global.document)
+				) {
 					bases ??= client.natives.call(
 						"Document.prototype.getElementsByTagName",
 						client.global.document,
