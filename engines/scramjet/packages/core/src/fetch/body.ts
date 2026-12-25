@@ -72,7 +72,9 @@ export async function rewriteBody(
 							handler.context,
 							parsed.meta,
 							htmlcontext,
-							medida
+							medida,
+							// marcada pelo HttpCachePlugin
+							(response as { doCache?: boolean }).doCache
 						);
 					const rewriter = new StreamingHtmlRewriter(handler.context, parsed.meta, htmlcontext);
 

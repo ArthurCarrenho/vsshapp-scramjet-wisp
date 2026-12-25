@@ -43,11 +43,12 @@ type Pedido = { bancada: Bancada } & (
 			tipo: "documento";
 			contentType: string | null;
 			htmlcontext: HtmlContext;
+			inteiro: boolean;
 			injetados: string[];
 	  }
 );
 
-type Resposta = { corpo: ArrayBuffer | ReadableStream<Uint8Array> | string; tamanho?: number | null };
+type Resposta = { corpo: ArrayBuffer | ReadableStream<Uint8Array> | Blob | string; tamanho?: number | null };
 
 type DaPagina =
 	| { wasm: ArrayBuffer }
@@ -196,8 +197,9 @@ export class Oficina {
 		context: ScramjetContext,
 		meta: URLMeta,
 		htmlcontext: HtmlContext,
-		medida?: MedidaDoCorpo
-	): Promise<ReadableStream<Uint8Array> | string> {
+		medida?: MedidaDoCorpo,
+		inteiro = false
+	): Promise<ReadableStream<Uint8Array> | Blob | string> {
 		const injetados: string[] = [];
 		context.interface.getInjectScripts(meta, null as any, htmlcontext, (src) => {
 			injetados.push(src);
@@ -210,13 +212,14 @@ export class Oficina {
 				bancada: bancadaDe(context, meta),
 				contentType,
 				htmlcontext,
+				inteiro,
 				injetados,
 			},
 			corpo
 		);
 		if (medida && typeof resposta.tamanho === "number") medida.tamanho = resposta.tamanho;
 
-		return resposta.corpo as ReadableStream<Uint8Array> | string;
+		return resposta.corpo as ReadableStream<Uint8Array> | Blob | string;
 	}
 
 	private readonly esquecer = () => this.mandar({ esquecer: true });
@@ -308,10 +311,13 @@ async function atender(p: Pedido, chegando?: ReadableStream<Uint8Array>): Promis
 				medida
 			);
 
-			return {
-				corpo: typeof corpo === "string" ? corpo : emLotes(corpo),
-				tamanho: medida.tamanho,
-			};
+			if (typeof corpo === "string") return { corpo, tamanho: medida.tamanho };
+			// O service worker entrega um fluxo ao navegador em fatias de 64 KB, uma por turno da thread
+			// da página, que desenha entre elas. Um documento que já está todo aqui, porque saiu do
+			// cache, vai num `Blob`, que o navegador lê de uma vez.
+			if (p.inteiro) return { corpo: await new Response(corpo).blob() };
+
+			return { corpo: emLotes(corpo), tamanho: medida.tamanho };
 		}
 	}
 }
@@ -363,7 +369,7 @@ export function servirOficina() {
 				);
 				responder(
 					{ id: data.id, resposta },
-					typeof resposta.corpo === "string" ? [] : [resposta.corpo as unknown as Transferable]
+					typeof resposta.corpo === "string" || resposta.corpo instanceof Blob ? [] : [resposta.corpo as unknown as Transferable]
 				);
 			} catch (e) {
 				responder({ id: data.id, erro: e instanceof Error ? e.message : String(e) });
