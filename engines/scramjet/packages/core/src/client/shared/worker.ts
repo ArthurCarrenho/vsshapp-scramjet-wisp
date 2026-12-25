@@ -1,4 +1,5 @@
 import { ScramjetClient } from "@client/index";
+import { prefixoDoPerfil } from "@client/perfil";
 import { excecaoDoNavegador } from "@client/shared/excecao";
 import { comoOriginal } from "@/shared/confiavel";
 import { cspRecusa, enderecoRecusado } from "@client/csp";
@@ -97,11 +98,11 @@ export default function (client: ScramjetClient, _self: GlobalThis) {
 			);
 
 			if (ctx.args[1] && typeof ctx.args[1] === "string")
-				ctx.args[1] = `${client.urlInterna.origin}@${ctx.args[1]}`;
+				ctx.args[1] = `${prefixoDoPerfil(client)}${client.urlInterna.origin}@${ctx.args[1]}`;
 
 			if (ctx.args[1] && typeof ctx.args[1] === "object") {
 				if (ctx.args[1].name) {
-					ctx.args[1].name = `${client.urlInterna.origin}@${ctx.args[1].name}`;
+					ctx.args[1].name = `${prefixoDoPerfil(client)}${client.urlInterna.origin}@${ctx.args[1].name}`;
 				}
 			}
 

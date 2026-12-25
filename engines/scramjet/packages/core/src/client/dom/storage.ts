@@ -1,4 +1,5 @@
 import { ScramjetClient } from "@client/index";
+import { prefixoDoPerfil } from "@client/perfil";
 import { origemDe } from "@client/janela-cruzada";
 import {
 	Object_keys,
@@ -14,8 +15,8 @@ import {
 let ultimaParticao: [string, string] = ["", ""];
 
 /**
- * O prefixo que separa, no storage da origem do motor, as chaves de cada site: o host da origem
- * que o site vê, mais `@`. Um quadro `about:blank` ou `srcdoc` herda a origem de quem o criou, e
+ * O prefixo que separa, no storage da origem do motor, as chaves de cada site: o perfil (ver
+ * `perfil.ts`), o host da origem que o site vê, mais `@`. Um quadro `about:blank` ou `srcdoc` herda a origem de quem o criou, e
  * usa a partição dela: uma página que lê `iframe.contentWindow.localStorage` acha os próprios
  * dados, e o evento `storage` de uma escrita chega ao quadro que o Chrome avisaria.
  */
@@ -23,13 +24,14 @@ export function particaoDoStorage(client: ScramjetClient, self: any): string {
 	try {
 		const origem = origemDe(self);
 		if (origem) {
-			if (ultimaParticao[0] !== origem) ultimaParticao = [origem, new _URL(origem).host + "@"];
+			if (ultimaParticao[0] !== origem)
+				ultimaParticao = [origem, prefixoDoPerfil(client) + new _URL(origem).host + "@"];
 
 			return ultimaParticao[1];
 		}
 	} catch {}
 
-	return client.urlInterna.host + "@";
+	return prefixoDoPerfil(client) + client.urlInterna.host + "@";
 }
 
 export default function (client: ScramjetClient, self: Self) {

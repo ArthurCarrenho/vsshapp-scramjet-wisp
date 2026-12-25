@@ -112,7 +112,10 @@ const COOKIE_STORE_NAME = "state";
 const COOKIE_STATE_KEY = "cookies";
 const BROADCASTCHANNEL_NAME = "__scramjet_controller_channel";
 
-let cookieDbPromise: Promise<IDBDatabase> | null = null;
+// Cada perfil tem o próprio banco de cookies e o próprio canal. Os do perfil padrão não levam sufixo.
+const comPerfil = (nome: string, perfil: string) => (perfil ? `${nome}~${perfil}` : nome);
+
+const cookieDbPromises = new Map<string, Promise<IDBDatabase>>();
 
 function parsePersistedCookieState(
 	value: unknown
@@ -148,13 +151,14 @@ function transactionToPromise(transaction: IDBTransaction): Promise<void> {
 	});
 }
 
-function openCookieDatabase(): Promise<IDBDatabase> {
-	if (cookieDbPromise) {
-		return cookieDbPromise;
+function openCookieDatabase(perfil: string): Promise<IDBDatabase> {
+	const aberto = cookieDbPromises.get(perfil);
+	if (aberto) {
+		return aberto;
 	}
 
-	cookieDbPromise = new Promise<IDBDatabase>((resolve, reject) => {
-		const request = indexedDB.open(COOKIE_DB_NAME, 1);
+	const cookieDbPromise = new Promise<IDBDatabase>((resolve, reject) => {
+		const request = indexedDB.open(comPerfil(COOKIE_DB_NAME, perfil), 1);
 		request.onupgradeneeded = () => {
 			const db = request.result;
 			if (!db.objectStoreNames.contains(COOKIE_STORE_NAME)) {
@@ -166,12 +170,16 @@ function openCookieDatabase(): Promise<IDBDatabase> {
 			reject(request.error ?? new Error("Failed to open cookie database"));
 	});
 
+	cookieDbPromises.set(perfil, cookieDbPromise);
+
 	return cookieDbPromise;
 }
 
-async function readCookieState(): Promise<PersistedCookieState | null> {
+async function readCookieState(
+	perfil: string
+): Promise<PersistedCookieState | null> {
 	try {
-		const db = await openCookieDatabase();
+		const db = await openCookieDatabase(perfil);
 		const transaction = db.transaction(COOKIE_STORE_NAME, "readonly");
 		const store = transaction.objectStore(COOKIE_STORE_NAME);
 		const value = await requestToPromise(store.get(COOKIE_STATE_KEY));
@@ -199,11 +207,12 @@ function mergeCookieDumps(theirs: string, ours: string): string {
 }
 
 async function writeCookieState(
+	perfil: string,
 	cookies: string,
 	currentUpdatedAt: number
 ): Promise<{ updatedAt: number; merged: boolean }> {
 	try {
-		const db = await openCookieDatabase();
+		const db = await openCookieDatabase(perfil);
 		const transaction = db.transaction(COOKIE_STORE_NAME, "readwrite");
 		const store = transaction.objectStore(COOKIE_STORE_NAME);
 		const existing = parsePersistedCookieState(
@@ -246,6 +255,55 @@ async function writeCookieState(
 	}
 }
 
+/**
+ * Apaga do navegador tudo o que os sites guardaram num perfil, e os cookies dele. O perfil padrão
+ * fica de fora: os dados dele não têm prefixo que os separe dos do motor.
+ */
+export async function apagarPerfil(perfil: string): Promise<void> {
+	if (!/^[a-z0-9]+$/.test(perfil)) throw new Error(`Perfil inválido: ${perfil}`);
+	const prefixo = `${perfil}~`;
+	for (const guarda of [localStorage, sessionStorage]) {
+		for (const chave of Object.keys(guarda)) {
+			if (chave.startsWith(prefixo)) guarda.removeItem(chave);
+		}
+	}
+
+	const aberto = cookieDbPromises.get(perfil);
+	cookieDbPromises.delete(perfil);
+	await aberto?.then((db) => db.close()).catch(() => {});
+	const doMotor = comPerfil(COOKIE_DB_NAME, perfil);
+	const bancos = await indexedDB.databases();
+	await Promise.all(
+		bancos
+			.filter(({ name }) => name === doMotor || name?.startsWith(prefixo))
+			.map(
+				({ name }) =>
+					new Promise<void>((resolve) => {
+						const pedido = indexedDB.deleteDatabase(name!);
+						// Um banco que um documento ainda segura sai quando ele o soltar.
+						pedido.onsuccess =
+							pedido.onerror =
+							pedido.onblocked =
+								() => resolve();
+					})
+			)
+	);
+
+	for (const nome of await caches.keys()) {
+		if (nome.startsWith(prefixo)) await caches.delete(nome);
+	}
+
+	try {
+		const raiz = await navigator.storage.getDirectory();
+		// @ts-expect-error o `keys()` de um diretório falta nos tipos do DOM
+		for await (const nome of raiz.keys()) {
+			if (nome.startsWith(prefixo)) await raiz.removeEntry(nome, { recursive: true });
+		}
+	} catch {
+		// um navegador sem OPFS não tem o que apagar
+	}
+}
+
 function makeId(): string {
 	return Math.random().toString(36).substring(2, 10);
 }
@@ -257,6 +315,13 @@ type ControllerInit = {
 	transport: ProxyTransport;
 	config?: Partial<Config>;
 	scramjetConfig?: Partial<ScramjetConfig>;
+	/**
+	 * O perfil dono dos cookies e do que os sites guardam (`[a-z0-9]+`). Dois controllers de perfis
+	 * diferentes não trocam nada; sem ele, os dados são os do perfil padrão.
+	 */
+	perfil?: string;
+	/** Os cookies ficam só na memória: a janela anônima. */
+	volatil?: boolean;
 };
 
 type FrameOptions = {
@@ -268,6 +333,8 @@ export class Controller {
 	config: Config;
 	scramjetConfig: ScramjetConfig;
 	prefix: string;
+	readonly perfil: string;
+	readonly volatil: boolean;
 	cookieJar = new CookieJar();
 	frames: Frame[] = [];
 	serviceWorkerController: ServiceWorker;
@@ -290,7 +357,7 @@ export class Controller {
 	private cookieUpdatedAt = 0;
 	private cookieSyncPromise: Promise<void> | null = null;
 	private cookieSyncDirty = true;
-	private cookieSyncChannel = new BroadcastChannel(BROADCASTCHANNEL_NAME);
+	private cookieSyncChannel: BroadcastChannel;
 
 	/**
 	 * vssh fork: o Worker que reescreve o que vem da rede, um para todos os quadros (ver `oficina.ts`
@@ -515,12 +582,21 @@ export class Controller {
 	constructor(public init: ControllerInit) {
 		assertRuntimeScramjetVersion();
 		this.id = makeId();
+		this.perfil = init.perfil ?? "";
+		if (!/^[a-z0-9]*$/.test(this.perfil)) {
+			throw new Error(`Perfil inválido: ${this.perfil}`);
+		}
+		this.volatil = init.volatil ?? false;
+		this.cookieSyncChannel = new BroadcastChannel(
+			comPerfil(BROADCASTCHANNEL_NAME, this.perfil)
+		);
 		this.config = deepMerge(config, init.config || {}) as Config;
 		this.scramjetConfig = deepMerge(scramjetConfig, scramjetDefaultConfig);
 		this.scramjetConfig = deepMerge(
 			this.scramjetConfig,
 			init.scramjetConfig || {}
 		) as ScramjetConfig;
+		this.scramjetConfig.perfil = this.perfil;
 		this.prefix = this.config.prefix + this.id + "/";
 		this.serviceWorkerController = init.serviceworker;
 
@@ -559,17 +635,13 @@ export class Controller {
 		// indo embora, `true` é o bfcache — e o bfcache VOLTA. Despedir-se no bfcache deixaria uma
 		// aba viva sem rota nenhuma ao ser restaurada, que é justamente o travamento que este aviso
 		// existe para evitar.
-		addEventListener("pagehide", (e) => {
-			if (e.persisted) return;
-
-			try {
-				this.serviceWorkerController.postMessage({
-					$controller$bye: { id: this.id },
-				});
-			} catch {
-				// a aba está fechando: não há a quem reportar, e insistir não muda nada
-			}
-		});
+		addEventListener(
+			"pagehide",
+			(e) => {
+				if (!e.persisted) this.despedir();
+			},
+			{ signal: this.vida.signal }
+		);
 
 		navigator.serviceWorker.addEventListener("message", (e) => {
 			if (
@@ -580,7 +652,9 @@ export class Controller {
 					cookies?: SerializedCookieSyncEntry[];
 					options?: CookieSyncOptions;
 					id?: string;
+					perfil?: string;
 				};
+				if ((payload.perfil ?? "") !== this.perfil) return;
 
 				if (payload.options?.clear) {
 					this.cookieJar.clear();
@@ -608,7 +682,36 @@ export class Controller {
 				}
 				this.setupMessagePort();
 			}
-		});
+		}, { signal: this.vida.signal });
+	}
+
+	/** O que este controller escuta, para `descartar()` soltar de uma vez. */
+	private vida = new AbortController();
+
+	private despedir() {
+		try {
+			this.serviceWorkerController.postMessage({
+				$controller$bye: { id: this.id },
+			});
+		} catch {
+			// a aba está fechando: não há a quem reportar, e insistir não muda nada
+		}
+	}
+
+	/**
+	 * Solta tudo o que este controller segura: a rota no service worker, os ouvintes, o canal dos
+	 * cookies e o Worker de reescrita. Os quadros dele param de carregar. O transporte é de quem o
+	 * criou.
+	 */
+	descartar() {
+		this.vida.abort();
+		this.despedir();
+		this.cookieSyncChannel.close();
+		this.port?.close();
+		this.port = null;
+		this.oficina?.fechar();
+		this.oficina = null;
+		this.frames.length = 0;
 	}
 
 	private setupMessagePort() {
@@ -640,6 +743,7 @@ export class Controller {
 				$controller$init: {
 					prefix: this.prefix,
 					id: this.id,
+					perfil: this.perfil,
 				},
 			},
 			[channel.port2]
@@ -678,7 +782,7 @@ export class Controller {
 	}
 
 	private async loadSavedCookies(force = false): Promise<void> {
-		if (!force && !this.cookieSyncDirty) {
+		if (this.volatil || (!force && !this.cookieSyncDirty)) {
 			return;
 		}
 
@@ -703,7 +807,7 @@ export class Controller {
 		}
 
 		this.cookieSyncPromise = (async () => {
-			const persisted = await readCookieState();
+			const persisted = await readCookieState(this.perfil);
 			if (persisted && persisted.updatedAt > this.cookieUpdatedAt) {
 				this.cookieJar.load(persisted.cookies);
 				this.cookieUpdatedAt = persisted.updatedAt;
@@ -717,7 +821,9 @@ export class Controller {
 	}
 
 	async persistCookies(): Promise<void> {
+		if (this.volatil) return;
 		const { updatedAt, merged } = await writeCookieState(
+			this.perfil,
 			this.cookieJar.dump(),
 			this.cookieUpdatedAt
 		);

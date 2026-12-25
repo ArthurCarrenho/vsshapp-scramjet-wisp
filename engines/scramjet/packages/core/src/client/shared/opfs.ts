@@ -1,4 +1,5 @@
 import { ScramjetClient } from "@client/index";
+import { prefixoDoPerfil } from "@client/perfil";
 import { Object_defineProperty } from "@/shared/snapshot";
 
 export default function (client: ScramjetClient) {
@@ -9,7 +10,7 @@ export default function (client: ScramjetClient) {
 				(async () => {
 					const root = await rootPromise;
 					const directory = await root.getDirectoryHandle(
-						`${client.urlInterna.origin.replace(/\/|\s|\./g, "-")}`,
+						`${prefixoDoPerfil(client)}${client.urlInterna.origin.replace(/\/|\s|\./g, "-")}`,
 						{
 							create: true,
 						}

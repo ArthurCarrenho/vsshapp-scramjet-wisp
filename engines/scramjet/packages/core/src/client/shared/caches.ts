@@ -1,11 +1,12 @@
 import { ScramjetClient } from "@client/index";
+import { prefixoDoPerfil } from "@client/perfil";
 import { Array_isArray, String } from "@/shared/snapshot";
 
 // O Cache Storage da origem do motor guarda os caches de todos os sites. O nome de cada cache leva
 // a origem do site na frente, e o pedido de cada entrada é o endereço reescrito, o mesmo que o
 // service worker atende.
 export default function (client: ScramjetClient, _self: Self) {
-	const prefixo = () => `${client.urlInterna.origin}@`;
+	const prefixo = () => `${prefixoDoPerfil(client)}${client.urlInterna.origin}@`;
 	const comPrefixo = (ctx: { args: any[] }) => {
 		if (ctx.args.length) ctx.args[0] = prefixo() + ctx.args[0];
 	};

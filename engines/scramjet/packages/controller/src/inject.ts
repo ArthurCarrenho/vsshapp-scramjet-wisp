@@ -248,7 +248,10 @@ function instalarOuvinteDeCookie() {
 			cookies?: SerializedCookieSyncEntry[];
 			options?: CookieSyncOptions;
 			id?: string;
+			perfil?: string;
 		};
+		const [algum] = contextosDoDocumento;
+		if (algum && (payload.perfil ?? "") !== (algum.init.sjconfig.perfil ?? "")) return;
 
 		for (const contexto of contextosDoDocumento) {
 			try {

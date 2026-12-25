@@ -66,6 +66,7 @@ node popups.mjs             # sem gesto, nada abre; com gesto, abre até o teto?
 node certificado-por-host.mjs  # aceitar o certificado de um site abre só ele?
 node mudanca-de-url.mjs     # o shell sabe se a página empilhou ou trocou a URL?
 node isolamento.mjs         # o site vê o isolamento de origem que pediu?
+node perfis.mjs             # dois perfis no mesmo site trocam alguma coisa?
 node reino-dos-nos.mjs      # o elemento da página é objeto da página, ou do shell?
 node turnstile.mjs          # o Turnstile entrega o token pelo motor? (sai para a internet)
 node cabecalhos.mjs         # o site recebe do motor os cabeçalhos que receberia do Chrome?
