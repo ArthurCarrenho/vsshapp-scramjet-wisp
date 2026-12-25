@@ -421,7 +421,9 @@ export default class LibcurlClient implements ProxyTransport {
     return {
       body: payload.body!,
       headers: payload.raw_headers,
-      status: payload.status,
+      // vssh fork: a Response, which every layer above builds, refuses a status over 599. The 999 that
+      // some sites answer to a robot arrives as 599, with its body.
+      status: Math.min(payload.status, 599),
       statusText: payload.statusText,
     };
   }

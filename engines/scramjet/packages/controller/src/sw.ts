@@ -419,7 +419,10 @@ export async function route(event: FetchEvent): Promise<Response> {
 				: undefined
 		);
 
-		return new Response(response.body, {
+		// vssh fork: o construtor recusa um corpo nestes status.
+		const semCorpo = [204, 205, 304].includes(response.status);
+
+		return new Response(semCorpo ? null : response.body, {
 			status: response.status,
 			statusText: response.statusText,
 			headers: response.headers,

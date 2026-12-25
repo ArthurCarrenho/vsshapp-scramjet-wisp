@@ -50,6 +50,9 @@ function check(condition: unknown, message: string) {
 }
 
 let served = 0;
+let revalidated = 0;
+const seen: string[] = [];
+const hits: Record<string, number> = {};
 let endlessClosed: Promise<void>;
 
 export default [
@@ -104,6 +107,109 @@ export default [
 				new Promise((r) => setTimeout(() => r(false), 5000)),
 			]);
 			check(closed, "the download went on after the page aborted it");
+		}
+	),
+	// a stale entry asks whether it changed, and a 304 is answered with the stored body
+	cacheTest(
+		"revalidates-stale-entry",
+		(req, res) => {
+			seen.push(String(req.headers["if-none-match"]));
+			const headers = { "cache-control": "max-age=0", etag: '"v1"', "x-n": String(seen.length) };
+			if (req.headers["if-none-match"] === '"v1"') {
+				res.writeHead(304, { ...headers, "set-cookie": "from304=1" });
+				res.end();
+			} else {
+				res.writeHead(200, headers);
+				res.end("the body");
+			}
+		},
+		async (frame) => {
+			const got = await frame.evaluate(async () => {
+				await (await fetch("/etag")).text();
+				const second = await fetch("/etag");
+				// the page's own question gets the server's own answer
+				const own = await fetch("/etag", { headers: { "If-None-Match": '"v1"' } });
+				return [second.status, await second.text(), second.headers.get("x-n"),
+					document.cookie, own.status].join("|");
+			});
+			check(got === "200|the body|2|from304=1|304", got);
+			check(seen.join() === 'undefined,"v1","v1"', seen.join());
+		}
+	),
+	// within stale-while-revalidate the stored body answers, and the next one is new
+	cacheTest(
+		"stale-while-revalidate",
+		(_req, res) => {
+			res.writeHead(200, { "cache-control": "max-age=0, stale-while-revalidate=60" });
+			res.end(String(++revalidated));
+		},
+		async (frame) => {
+			const got = await frame.evaluate(async () => {
+				const read = async () => (await fetch("/swr")).text();
+				const first = await read();
+				const second = await read();
+				await new Promise((r) => setTimeout(r, 500));
+				return [first, second, await read()].join();
+			});
+			check(got === "1,1,2", got);
+		}
+	),
+	// Google serves its scripts as attachments, which only means a download when navigating
+	cacheTest(
+		"attachment-script-and-permanent-redirect",
+		(req, res) => {
+			hits[req.url!] = (hits[req.url!] ?? 0) + 1;
+			if (req.url === "/moved") {
+				res.writeHead(301, { location: "/ad.js" });
+				res.end();
+			} else {
+				res.writeHead(200, {
+					"content-type": "text/javascript",
+					"content-disposition": 'attachment; filename="f.txt"',
+					"cache-control": "max-age=600",
+				});
+				res.end("window.ran = (window.ran ?? 0) + 1");
+			}
+		},
+		async (frame) => {
+			const ran = await frame.evaluate(async () => {
+				for (let i = 0; i < 3; i++) {
+					await new Promise((ok) => {
+						const s = document.createElement("script");
+						s.src = "/moved";
+						s.onload = s.onerror = ok;
+						document.body.append(s);
+					});
+					await new Promise((r) => setTimeout(r, 200));
+				}
+				return (window as any).ran;
+			});
+			check(ran === 3, `ran ${ran} times`);
+			check(hits["/moved"] === 1 && hits["/ad.js"] === 1, JSON.stringify(hits));
+		}
+	),
+	// a status the Response constructor refuses used to take the transport's Worker down,
+	// and every request in flight with it
+	cacheTest(
+		"odd-status-spares-other-requests",
+		(req, res) => {
+			if (req.url === "/slow") {
+				res.writeHead(200);
+				res.write("slow ");
+				setTimeout(() => res.end("done"), 700);
+			} else {
+				res.writeHead(Number(req.url!.slice(1)));
+				res.end(req.url === "/304" ? undefined : "denied");
+			}
+		},
+		async (frame) => {
+			const got = await frame.evaluate(async () => {
+				const slow = fetch("/slow").then((r) => r.text());
+				const odd = await fetch("/999");
+				const same = await fetch("/304", { headers: { "If-None-Match": '"x"' } });
+				return [odd.ok, await odd.text(), same.status, await slow].join("|");
+			});
+			check(got === "false|denied|304|slow done", got);
 		}
 	),
 ];

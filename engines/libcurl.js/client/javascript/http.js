@@ -149,12 +149,15 @@ class HTTPSession extends CurlSession {
   static create_response(response_data, response_info) {
     response_info.ok = response_info.status >= 200 && response_info.status < 300;
     response_info.statusText = status_messages[response_info.status] || "";
-    if (response_info.status === 204 || response_info.status === 205) {
+    if ([204, 205, 304].includes(response_info.status)) {
       response_data = null;
     }
 
     //construct base response object
-    let response_obj = new Response(response_data, response_info);
+    //vssh fork: the constructor refuses a status outside 200-599, and some sites send one (LinkedIn's
+    //999). The real one is defined on the object below, like the rest of response_info.
+    let status_valid = response_info.status >= 200 && response_info.status <= 599;
+    let response_obj = new Response(response_data, status_valid ? response_info : {headers: response_info.headers});
     for (let key in response_info) {
       if (key == "headers") continue;
       Object.defineProperty(response_obj, key, {
