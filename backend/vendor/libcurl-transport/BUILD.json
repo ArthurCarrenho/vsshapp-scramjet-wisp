@@ -1,7 +1,7 @@
 {
   "pacote": "libcurl-transport",
   "versao": "2.1.0",
-  "origem": "e77f5fd210e060e71e907d601f8fb12ddebd75de",
+  "origem": "16e71db42a15168acbdc4225e9add35c1924047f",
   "fork": "engines/libcurl-transport",
-  "fonte": "d55e7f5c120808a437e757308a52734c80589126"
+  "fonte": "bf1b2be1ddad1db8aeca3d172127e36b4bd75d99"
 }

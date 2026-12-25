@@ -5290,10 +5290,11 @@ Several C libraries are used, and their licenses are listed below:
     static create_response(response_data, response_info) {
       response_info.ok = response_info.status >= 200 && response_info.status < 300;
       response_info.statusText = status_messages[response_info.status] || "";
-      if (response_info.status === 204 || response_info.status === 205) {
+      if ([204, 205, 304].includes(response_info.status)) {
         response_data = null;
       }
-      let response_obj = new Response(response_data, response_info);
+      let status_valid = response_info.status >= 200 && response_info.status <= 599;
+      let response_obj = new Response(response_data, status_valid ? response_info : { headers: response_info.headers });
       for (let key in response_info) {
         if (key == "headers") continue;
         Object.defineProperty(response_obj, key, {
@@ -6150,7 +6151,9 @@ var LibcurlClient = class {
     return {
       body: payload.body,
       headers: payload.raw_headers,
-      status: payload.status,
+      // vssh fork: a Response, which every layer above builds, refuses a status over 599. The 999 that
+      // some sites answer to a robot arrives as 599, with its body.
+      status: Math.min(payload.status, 599),
       statusText: payload.statusText
     };
   }
@@ -6273,6 +6276,10 @@ var LibcurlWorkerClient = class {
     };
     worker.onerror = (e) => {
       e.preventDefault();
+      if (this.answered && !/RuntimeError/.test(e.message)) {
+        console.error("libcurl: uncaught in the transport worker:", e.message);
+        return;
+      }
       this.drop(worker, new Error(e.message || "the transport worker failed"));
     };
     this.worker = worker;
