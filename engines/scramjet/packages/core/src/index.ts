@@ -64,6 +64,7 @@ export const defaultConfig: ScramjetConfig = {
 	},
 	siteFlags: {},
 	maskedfiles: [],
+	perfil: "",
 };
 
 export const defaultConfigDev: ScramjetConfig = {

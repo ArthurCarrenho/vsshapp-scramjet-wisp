@@ -65,6 +65,8 @@ export interface ScramjetConfig {
 	flags: ScramjetFlags;
 	siteFlags: Record<string, Partial<ScramjetFlags>>;
 	maskedfiles: string[];
+	/** O perfil dono dos dados que os sites guardam. Vazio no perfil padrão. */
+	perfil: string;
 }
 
 /**

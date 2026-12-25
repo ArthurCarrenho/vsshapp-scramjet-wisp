@@ -218,6 +218,7 @@ class ControllerReference {
 	constructor(
 		public prefix: string,
 		public id: string,
+		public perfil: string,
 		port: MessagePort
 	) {
 		this.rpc = new RpcHelper(
@@ -243,6 +244,9 @@ class ControllerReference {
 								cookies,
 								options,
 								id,
+								// Todo cliente do worker recebe a mensagem, os de outro perfil
+								// também. Cada um confere o perfil antes de tocar no próprio jar.
+								perfil: this.perfil,
 							},
 						});
 						if (!isNavigation) {
@@ -345,7 +349,7 @@ addEventListener("message", (e) => {
 	const existing = tabs.findIndex((t) => t.id === init.id);
 	const anterior = existing !== -1 ? tabs.splice(existing, 1)[0] : null;
 
-	const nova = new ControllerReference(init.prefix, init.id, e.ports[0]);
+	const nova = new ControllerReference(init.prefix, init.id, init.perfil ?? "", e.ports[0]);
 	if (anterior) nova.rpc.adotarPendentes(anterior.rpc);
 	tabs.push(nova);
 });

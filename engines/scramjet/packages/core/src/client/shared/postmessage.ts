@@ -1,6 +1,7 @@
 import { iswindow } from "@client/entry";
 import { SCRAMJETCLIENT } from "@/symbols";
 import { ScramjetClient } from "@client/index";
+import { prefixoDoPerfil } from "@client/perfil";
 import { _URL, Object_defineProperty, Reflect_apply } from "@/shared/snapshot";
 import { AnyFunction } from "@/types";
 import { POLLUTANT } from "./realm";
@@ -182,14 +183,14 @@ export default function (client: ScramjetClient, self: Self) {
 
 	// vssh fork: um `BroadcastChannel` só alcança a própria origem. Todo documento do motor mora
 	// na origem do motor, e o canal de mesmo nome de dois sites seria um só: a mensagem de um
-	// chegaria ao outro. O nome que vai ao navegador leva a origem do site na frente, e o `name`
-	// que o site lê é o que ele deu.
+	// chegaria ao outro. O nome que vai ao navegador leva o perfil e a origem do site na
+	// frente, e o `name` que o site lê é o que ele deu.
 	const origemDoCanal = () => (iswindow ? origemDe(self) : null) ?? client.urlInterna.origin;
 	client.Proxy("BroadcastChannel", {
 		construct(ctx) {
 			const args = ctx.args as unknown[];
 			if (args.length === 0) return;
-			args[0] = `${origemDoCanal()}@${args[0] as string}`;
+			args[0] = `${prefixoDoPerfil(client)}${origemDoCanal()}@${args[0] as string}`;
 		},
 	});
 	client.Trap("BroadcastChannel.prototype.name", {
