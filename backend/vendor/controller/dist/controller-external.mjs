@@ -6,6 +6,7 @@ export const {
 	Frame,
 	ManagedPlugin,
 	VERSION,
+	apagarPerfil,
 	assertRuntimeScramjetVersion,
 	config,
 } = __external;
