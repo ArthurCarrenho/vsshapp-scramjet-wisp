@@ -41,6 +41,8 @@ export type URLMeta = {
 	referrerPolicy?: string;
 	/** No cliente: verdadeiro quando o `img-src` do site recusa o endereço (ver `client/csp.ts`). */
 	recusaImagem?: (url: string) => boolean;
+	/** O nonce que a CSP de um `<meta>` pede aos scripts, e que o `srcdoc` de um quadro herda. */
+	nonce?: string;
 };
 
 function tryCanParseURL(url: string, origin?: string | URL): _URL | null {

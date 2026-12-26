@@ -5,6 +5,7 @@ import * as fluxo from "@/shared/htmlparser";
 import { encodeXML } from "@/shared/htmlparser/serializer";
 import { URLMeta, ehEnderecoDeModulo, rewriteUrl } from "@rewriters/url";
 import { rewriteCss } from "@rewriters/css";
+import { nonceDaPolitica } from "@/fetch/headers";
 import { rewriteJs } from "@rewriters/js";
 import { ScramjetContext } from "@/shared";
 import { htmlRules } from "@/shared/htmlRules";
@@ -294,7 +295,7 @@ export class StreamingHtmlRewriter {
 			null as unknown as DomHandler,
 			this.htmlcontext,
 			(src: string) =>
-				new fluxo.Element("script", { src, "scramjet-injected": "true" }) as unknown as Element
+				new fluxo.Element("script", scriptDoMotor(src, this.meta)) as unknown as Element
 		);
 		for (const script of scripts) this.saida += fluxo.render(script as unknown as fluxo.Element);
 	}
@@ -553,7 +554,7 @@ function rewriteHtmlInner(
 
 	if (htmlcontext.loadScripts) {
 		const script = (src: string) =>
-			new Element("script", { src, "scramjet-injected": "true" });
+			new Element("script", scriptDoMotor(src, meta));
 		const injectScripts = context.interface.getInjectScripts(
 			meta,
 			handler,
@@ -780,6 +781,17 @@ export function regraDoAtributo(nome: string, tag: string) {
 	return undefined;
 }
 
+/**
+ * vssh fork: um documento `srcdoc` nasce debaixo da CSP de quem o criou, e um `script-src` com nonce
+ * barraria os scripts do motor nele. O quadro ficaria só com o que o motor do pai põe por fora.
+ */
+function scriptDoMotor(src: string, meta: URLMeta): Record<string, string> {
+	const attribs: Record<string, string> = { src, "scramjet-injected": "true" };
+	if (meta.nonce) attribs.nonce = meta.nonce;
+
+	return attribs;
+}
+
 function traverseParsedHtml(
 	node: any,
 	context: ScramjetContext,
@@ -787,6 +799,14 @@ function traverseParsedHtml(
 ) {
 	if (node.name === "base" && node.attribs.href !== undefined) {
 		meta.base = new _URL(node.attribs.href, meta.origin);
+	}
+	if (
+		node.name === "meta" &&
+		!("nonce" in meta) &&
+		node.attribs?.["http-equiv"]?.toLowerCase() === "content-security-policy"
+	) {
+		const nonce = nonceDaPolitica(node.attribs.content ?? "");
+		if (nonce) meta.nonce = nonce;
 	}
 
 	if (node.attribs) {

@@ -145,6 +145,7 @@ export const htmlRules: {
 					topFrameName: meta.topFrameName,
 					parentFrameName: meta.parentFrameName,
 					referrerPolicy: meta.referrerPolicy,
+					nonce: meta.nonce,
 				},
 				{
 					loadScripts: true,
