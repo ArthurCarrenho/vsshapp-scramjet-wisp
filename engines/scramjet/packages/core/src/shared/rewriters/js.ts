@@ -58,6 +58,24 @@ function configDe(context: ScramjetContext): Record<string, string> {
 	return config;
 }
 
+// Um módulo importado de um `blob:` ou `data:` vai ao navegador sem o codec, como em `rewriteUrl`. O
+// rewriter escreve o endereço dentro do literal do site, e nada nele pode fechá-lo.
+const codecs = new WeakMap<object, (url: string) => string>();
+
+function codecDosModulos(context: ScramjetContext): (url: string) => string {
+	const { codecEncode } = context.interface;
+	let codec = codecs.get(codecEncode);
+	if (!codec) {
+		codec = (url) =>
+			/^(?:blob|data):/.test(url)
+				? url.replace(/['"\\\r\n]/g, encodeURIComponent).replace(/'/g, "%27")
+				: codecEncode(url);
+		codecs.set(codecEncode, codec);
+	}
+
+	return codec;
+}
+
 function rewriteJsWasm(
 	input: string | Uint8Array,
 	source: string | null,
@@ -77,7 +95,7 @@ function rewriteJsWasm(
 			out = rewriter.rewrite_js(
 				configDe(context),
 				flagsobj,
-				context.interface.codecEncode,
+				codecDosModulos(context),
 				input,
 				meta.base.href,
 				source || "(unknown)",
@@ -87,7 +105,7 @@ function rewriteJsWasm(
 			out = rewriter.rewrite_js_bytes(
 				configDe(context),
 				flagsobj,
-				context.interface.codecEncode,
+				codecDosModulos(context),
 				input,
 				meta.base.href,
 				source || "(unknown)",

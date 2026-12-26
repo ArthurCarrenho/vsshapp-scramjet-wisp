@@ -256,4 +256,34 @@ export default [
 			assertEqual(d.href, location.origin + "/sharedw.js", "self.location.href in a SharedWorker");
 		`
 	),
+
+	// Bundlers inline a worker as a blob or a data: URL, and hand it modules that
+	// are blobs too. The `?` of a data: URL is part of the code.
+	workerTest(
+		"workers-module-from-blob-and-data",
+		`
+			const blob = (s) => URL.createObjectURL(new Blob([s], { type: "text/javascript" }));
+			const run = (url, options) => new Promise((ok) => {
+				const w = new Worker(url, options);
+				w.onmessage = (e) => ok(e.data);
+				w.onerror = (e) => ok("error " + e.message);
+			});
+			const module = { type: "module" };
+			const dep = blob("export const a = 3");
+			assertEqual(await run(blob("await 0; postMessage(import.meta.url.slice(0, 5))"), module), "blob:", "blob module worker");
+			assertEqual(await run(blob("import { a } from '" + dep + "'; const m = await import('" + dep + "'); postMessage(a + m.a)"), module), 6, "static and dynamic import of a blob");
+			assertEqual(await run("data:text/javascript,await 0; postMessage(1 ? 2 : 3)", module), 2, "data: module worker");
+			assertEqual(await run("data:text/javascript,postMessage(1 ? 2 : 3)"), 2, "data: classic worker");
+			window.shared = blob("export const o = {}");
+			const seen = await new Promise((ok) => {
+				window.done = ok;
+				const s = document.createElement("script");
+				s.type = "module";
+				s.textContent = "import { o } from '" + window.shared + "'; const d = await import('" + window.shared + "'); done(o === d.o)";
+				s.onerror = () => ok("error");
+				document.head.append(s);
+			});
+			assertEqual(seen, true, "a page module and its dynamic import share one blob module");
+		`
+	),
 ];

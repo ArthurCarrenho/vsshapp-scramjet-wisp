@@ -1,5 +1,5 @@
 import { Object_entries, Object_keys, _URL, Error } from "@/shared/snapshot";
-import { unrewriteUrl, URLMeta } from "@rewriters/url";
+import { consultaDoLocal, unrewriteUrl, URLMeta } from "@rewriters/url";
 import {
 	ScramjetFetchHandler,
 	ScramjetFetchParsed,
@@ -62,8 +62,13 @@ export function parseRequest(
 	handler: ScramjetFetchHandler
 ): ScramjetFetchParsed {
 	const strippedUrl = new _URL(request.rawUrl.href);
-	const { params, extras } = parseQueryParams(request.rawUrl.searchParams);
-	strippedUrl.search = "";
+	// O `?` de um endereço `data:` faz parte do conteúdo, e só o fim dele é do motor.
+	const deDados = strippedUrl.href.startsWith(handler.context.prefix.href + "data:");
+	const consulta = deDados ? consultaDoLocal(strippedUrl.href) : strippedUrl.search;
+	const { params, extras } = parseQueryParams(
+		deDados ? new URLSearchParams(consulta) : request.rawUrl.searchParams
+	);
+	if (!deDados) strippedUrl.search = "";
 
 	const hadExtraParams = Object_keys(extras).length > 0;
 
@@ -131,7 +136,7 @@ export function parseRequest(
 		params.isModule === "module" ||
 		(request.rawDestination === "script" &&
 			request.mode === "cors" &&
-			request.rawUrl.search === "");
+			consulta === "");
 
 	const meta: URLMeta = {
 		origin: url,

@@ -184,6 +184,35 @@ function parametros(
 }
 
 /**
+ * A consulta do motor no endereço de um `blob:` ou `data:`: só o que o service worker precisa saber
+ * de um worker. Sem ela, um worker de módulo receberia o carregador de um worker clássico.
+ */
+function parametrosDoLocal(options: RewriteUrlOptions | undefined): string {
+	const params = new _URLSearchParams();
+	if (options?.isModule) params.set(QP.isModule, "module");
+	if (options?.destination) params.set(QP.destination, options.destination);
+	if (options?.isolado) params.set(QP.isolado, "1");
+	const texto = params.toString();
+
+	return texto ? "?" + texto : "";
+}
+
+const FIM_DO_MOTOR = /\?(?:%24(?:dest|module|coi)=[a-z0-9]+&?)+$/;
+
+/** A consulta que `parametrosDoLocal` pôs num endereço `data:`, ou "" quando ele não tem uma. */
+export function consultaDoLocal(url: string): string {
+	return FIM_DO_MOTOR.exec(url.split("#", 1)[0])?.[0] ?? "";
+}
+
+/** O endereço `data:` sem a consulta do motor. O `?` que o site escreveu faz parte do conteúdo. */
+export function semParametrosDoLocal(url: string): string {
+	const cerquilha = url.indexOf("#");
+	if (cerquilha < 0) return url.replace(FIM_DO_MOTOR, "");
+
+	return url.slice(0, cerquilha).replace(FIM_DO_MOTOR, "") + url.slice(cerquilha);
+}
+
+/**
  * O endereço codificado de um módulo com as barras do caminho de volta. O import map precisa delas:
  * o prefixo de um escopo e a chave que termina em barra (`three/addons/`) valem pelo caminho, e o
  * navegador só aceita um endereço de pasta que termine em barra. Vale para o codec padrão; a
@@ -224,7 +253,7 @@ export function rewriteUrl(
 			)
 		);
 	} else if (String_startsWith(url, "blob:")) {
-		return context.prefix.href + url + (options?.isolado ? "?" + QP.isolado + "=1" : "");
+		return context.prefix.href + url + parametrosDoLocal(options);
 	} else if (String_startsWith(url, "data:")) {
 		const URL_MAX_LENGTH = 1024 * 1024 * 2;
 		const BUFFER = 1024;
@@ -241,7 +270,14 @@ export function rewriteUrl(
 			);
 		}
 
-		return context.prefix.href + url;
+		const cerquilha = url.indexOf("#");
+
+		return (
+			context.prefix.href +
+			(cerquilha < 0 ? url : url.slice(0, cerquilha)) +
+			parametrosDoLocal(options) +
+			(cerquilha < 0 ? "" : url.slice(cerquilha))
+		);
 	} else if (
 		String_startsWith(url, "mailto:") ||
 		String_startsWith(url, "about:")
@@ -297,7 +333,7 @@ export function unrewriteUrl(url: string | URL, context: ScramjetContext) {
 		// Um endereço `blob:` não tem consulta: a que aparece aqui é do motor (`QP`).
 		return url.substring(context.prefix.href.length).replace(/\?[^#]*/, "");
 	} else if (String_startsWith(url, context.prefix.href + "data:")) {
-		return url.substring(context.prefix.href.length);
+		return semParametrosDoLocal(url.substring(context.prefix.href.length));
 	} else if (
 		String_startsWith(url, "mailto:") ||
 		String_startsWith(url, "about:")
