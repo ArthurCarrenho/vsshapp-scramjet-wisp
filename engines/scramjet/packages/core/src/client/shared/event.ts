@@ -133,7 +133,8 @@ export default function (client: ScramjetClient, self: Self) {
 				return vistaDeFora(client, this.source);
 			},
 			origin() {
-				if (!iswindow) return "";
+				// O navegador deixa vazia a origem do que chega por um `MessagePort` ou de um worker.
+				if (!iswindow || this.origin === "") return "";
 				if (typeof this.data === "object" && "$scramjet$origin" in this.data)
 					return this.data.$scramjet$origin;
 				// De fora do motor, a origem é a do remetente de verdade.

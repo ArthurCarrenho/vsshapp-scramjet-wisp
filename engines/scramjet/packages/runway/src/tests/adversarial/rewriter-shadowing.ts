@@ -15,6 +15,23 @@ import { basicTest } from "../../testcommon.ts";
 
 export default [
 	basicTest({
+		name: "shadow-wasm-exports-and-window-keys",
+		js: `
+			const bytes = new Uint8Array([0,97,115,109,1,0,0,0,1,5,1,96,0,1,127,3,2,1,0,7,7,1,3,116,111,112,0,0,10,6,1,4,0,65,42,11]);
+			const { instance } = await WebAssembly.instantiate(bytes);
+			assertEqual(instance.exports.top(), 42, "a WebAssembly export called top");
+			assertEqual(Object.keys(instance.exports).join(), "top", "its keys");
+			assert(Object.isFrozen(instance.exports) && instance.exports === instance.exports, "frozen and stable");
+			const doMotor = [];
+			for (const k in window) if (k.startsWith("$scram")) doMotor.push(k);
+			assertEqual(doMotor.join(), "", "for...in over window");
+			const canal = new MessageChannel();
+			const origem = new Promise((r) => { canal.port2.onmessage = (e) => r(e.origin); });
+			canal.port1.postMessage(1);
+			assertEqual(await origem, "", "a MessagePort message has no origin");
+		`,
+	}),
+	basicTest({
 		name: "shadow-objects-without-a-prototype",
 		js: `
 			const r = /(?<top>a)(?<parent>b)/d.exec("ab");

@@ -4,6 +4,7 @@ import {
 	Object_getOwnPropertyDescriptor,
 	Reflect_apply,
 	Reflect_getPrototypeOf,
+	Reflect_ownKeys,
 	Reflect_setPrototypeOf,
 } from "@/shared/snapshot";
 import { cobrir } from "@client/shared/proto";
@@ -71,6 +72,29 @@ export default function (client: ScramjetClient, self: GlobalThis) {
 			});
 
 			return re;
+		},
+	});
+
+	// O objeto dos exports de um WebAssembly nasce congelado e sem protótipo. O que exporta um destes
+	// nomes sai numa cópia igual, com o protótipo do motor.
+	const copias = new WeakMap<object, object>();
+	client.Trap("WebAssembly.Instance.prototype.exports", {
+		get(ctx) {
+			const exportados = ctx.get() as object;
+			let copia = copias.get(exportados);
+			if (!copia) {
+				const chaves = Reflect_ownKeys(exportados) as string[];
+				copia = exportados;
+				if (chaves.some((k) => NOMES.includes(k))) {
+					copia = self.Object.create(nulo) as object;
+					for (const k of chaves)
+						Object_defineProperty(copia, k, { value: exportados[k], enumerable: true });
+					Object.freeze(copia);
+				}
+				copias.set(exportados, copia);
+			}
+
+			return copia;
 		},
 	});
 

@@ -205,10 +205,6 @@ export default [
 		`,
 	}),
 	basicTest({
-		// KNOWN FAILURE: `super.location` becomes `super.$scramjet__location`,
-		// which finds the Object.prototype accessor; its getter then reads
-		// `this.location`, so the lookup collapses onto the instance's own
-		// property instead of continuing up the prototype chain.
 		name: "unsafeprops-super",
 		js: `
 			class B { constructor() { this.location = "own"; } get top() { return "protoTop"; } }

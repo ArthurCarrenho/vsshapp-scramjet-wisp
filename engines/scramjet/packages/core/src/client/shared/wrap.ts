@@ -240,7 +240,7 @@ export default function (client: ScramjetClient, self: GlobalThis) {
 		}
 	);
 
-	self.$scramitize = function (v) {
+	const scramitize = function (v) {
 		const t = typeof v;
 		if (t === "object" && v !== null) {
 			if (v === location) debugger;
@@ -256,6 +256,12 @@ export default function (client: ScramjetClient, self: GlobalThis) {
 
 		return v;
 	};
+	Object_defineProperty(self, "$scramitize", {
+		value: scramitize,
+		writable: true,
+		configurable: true,
+		enumerable: false,
+	});
 
 	// location = "..." can't be rewritten as wrapfn(location) = ..., so instead it will actually be rewritten as
 	// ((t)=>$scramjet$tryset(location,"+=",t)||location+=t)(...);
