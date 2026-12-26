@@ -234,6 +234,9 @@ export function ehEnderecoDeModulo(especificador: string): boolean {
 	return /^(?:[/.]|(?:https?|data|blob):)/i.test(especificador);
 }
 
+/** O começo de um endereço que nenhuma base torna válido. */
+const INVALIDO = "http://:";
+
 export function rewriteUrl(
 	url: string | URL,
 	context: ScramjetContext,
@@ -289,7 +292,10 @@ export function rewriteUrl(
 		if (String_startsWith(base, "about:"))
 			base = unrewriteUrl(self.location.href, context); // jank!!!!! weird jank!!!
 		const realUrl = tryCanParseURL(url, base);
-		if (!realUrl) return url;
+		// Um endereço relativo não vale contra uma base opaca, a de um worker ou documento de `blob:`
+		// ou `data:`. Entregue cru, o navegador o resolveria contra o portal, e o pedido sairia para
+		// lá com a sessão da pessoa.
+		if (!realUrl) return url && _URL.canParse(url, context.prefix.href) ? INVALIDO + url : url;
 
 		if (realUrl.protocol != "http:" && realUrl.protocol != "https:") {
 			// custom protocol. best thing to do is pass it through so it can open an app etc
@@ -341,6 +347,7 @@ export function ehDoMotor(url: URL, context: ScramjetContext): boolean {
 
 export function unrewriteUrl(url: string | URL, context: ScramjetContext) {
 	url = String(url);
+	if (String_startsWith(url, INVALIDO)) return url.slice(INVALIDO.length);
 	if (String_startsWith(url, "javascript:")) {
 		//TODO
 		return url;

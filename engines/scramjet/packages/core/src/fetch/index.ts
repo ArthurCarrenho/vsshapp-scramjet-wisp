@@ -49,6 +49,12 @@ export interface ScramjetFetchParsed {
 	hadExtraParams: boolean;
 	crossSiteRedirect: boolean;
 
+	/**
+	 * Uma origem que não é a de quem pediu redirecionou para uma terceira. O `Origin` sai como
+	 * `null` daí em diante (https://fetch.spec.whatwg.org/#concept-request-tainted-origin).
+	 */
+	origemOpaca?: boolean;
+
 	// track the worst case Sec-Fetch-Site classification through redirects
 	fetchSiteState?: "same-origin" | "same-site" | "cross-site";
 

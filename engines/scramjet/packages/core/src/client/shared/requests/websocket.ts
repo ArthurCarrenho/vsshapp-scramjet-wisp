@@ -45,6 +45,12 @@ export default function (client: ScramjetClient, self: GlobalThis) {
 	client.Proxy("WebSocket", {
 		construct(ctx) {
 			// websockets can take relative URLs
+			if (!_URL.canParse(ctx.args[0], client.urlInterna.href))
+				throw excecaoDoNavegador(
+					client,
+					`Failed to construct 'WebSocket': The URL '${ctx.args[0]}' is invalid.`,
+					"SyntaxError"
+				);
 			let rawurl = new _URL(ctx.args[0], client.urlInterna.href);
 			if (rawurl.protocol === "http:") {
 				rawurl = new _URL(

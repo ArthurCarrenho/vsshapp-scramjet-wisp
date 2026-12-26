@@ -182,6 +182,14 @@ export default function (client: ScramjetClient, self: Self) {
 
 				return this.key.substring(this.key.indexOf("@") + 1);
 			},
+			storageArea() {
+				const area = this.storageArea;
+				if (!area) return area;
+
+				return area === client.descriptors.get("sessionStorage", self)
+					? (self as any).sessionStorage
+					: (self as any).localStorage;
+			},
 			url() {
 				return client.unrewriteUrl(this.url);
 			},

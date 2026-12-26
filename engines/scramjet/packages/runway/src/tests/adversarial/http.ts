@@ -138,7 +138,97 @@ const httpTest = (name: string, js: string) =>
 		},
 	});
 
+// A página é `localhost`, e a outra origem é o mesmo servidor em `127.0.0.1`. O `/ir` redireciona e
+// o `/cab` devolve os cabeçalhos do pedido, ou os entrega ao pai quando é o documento de um quadro.
+const cadeiaTest = (name: string, js: string) =>
+	serverTest({
+		name,
+		autoPass: true,
+		js: `
+			const outra = location.origin.replace("localhost", "127.0.0.1");
+			const ir = (de, para, resto = "") => de + "/ir?to=" + encodeURIComponent(para + "/cab") + resto;
+			const cab = async (url, init) => (await fetch(url, init)).json();
+			${js}
+		`,
+		start: async (server) => {
+			server.on("request", (req, res) => {
+				if (res.headersSent) return;
+				const url = new URL(req.url || "/", "http://x");
+				const livre = { "Access-Control-Allow-Origin": "*" };
+				if (url.pathname === "/ir") {
+					const politica = url.searchParams.get("politica");
+					res.writeHead(Number(url.searchParams.get("codigo") || 302), {
+						...livre,
+						Location: url.searchParams.get("to")!,
+						...(politica ? { "Referrer-Policy": politica } : {}),
+					});
+					res.end();
+				} else if (url.pathname === "/cab") {
+					const j = JSON.stringify(req.headers);
+					const quadro = req.headers["sec-fetch-mode"] === "navigate";
+					res.writeHead(200, { ...livre, "Content-Type": quadro ? "text/html" : "application/json" });
+					res.end(quadro ? `<script>parent.postMessage(${JSON.stringify(j)}, "*")</script>` : j);
+				}
+			});
+		},
+	});
+
 export default [
+	cadeiaTest(
+		"http-redirect-origin-and-referer",
+		`
+			let h = await cab(ir(outra, outra));
+			assertEqual(h.origin, location.origin, "Origin on the same foreign origin");
+			assertEqual(h.referer, location.origin + "/", "Referer on the same foreign origin");
+			h = await cab(ir(location.origin, outra));
+			assertEqual(h.origin, location.origin, "Origin when leaving the page's origin");
+			assertEqual(h.referer, location.origin + "/", "Referer when leaving the page's origin");
+			h = await cab(ir(outra, location.origin));
+			assertEqual(h.origin, "null", "a foreign origin that redirects elsewhere taints Origin");
+			h = await cab(ir(outra, outra, "&codigo=307"), { method: "POST", body: "x" });
+			assertEqual(h.origin, location.origin, "Origin on a redirected POST");
+			h = await cab(ir(location.origin, location.origin, "&politica=no-referrer"));
+			assertEqual(h.referer, undefined, "the redirect's Referrer-Policy applies to the next hop");
+			assertEqual(h.origin, undefined, "a same-origin GET carries no Origin");
+		`
+	),
+	cadeiaTest(
+		"http-redirect-inside-iframe",
+		`
+			const quadro = document.createElement("iframe");
+			const chegou = new Promise((r) => addEventListener("message", (e) => r(JSON.parse(e.data)), { once: true }));
+			quadro.src = ir(location.origin, location.origin);
+			document.body.append(quadro);
+			const h = await chegou;
+			assertEqual(h["sec-fetch-dest"], "iframe", "Sec-Fetch-Dest after a redirect");
+			assertEqual(h["sec-fetch-site"], "same-origin", "Sec-Fetch-Site after a redirect");
+			assertEqual(h.referer, location.origin + "/", "Referer after a redirect");
+		`
+	),
+	basicTest({
+		name: "http-relative-url-in-blob-worker",
+		js: `
+			const roda = (codigo) => new Promise((r) => {
+				const fonte = "(async () => {" + codigo + "})().then(() => postMessage('ok'), (e) => postMessage(e.name))";
+				new Worker(URL.createObjectURL(new Blob([fonte]))).onmessage = (e) => r(e.data);
+			});
+			assertEqual(await roda("await fetch('/x')"), "TypeError", "fetch");
+			assertEqual(await roda("new Request('/x')"), "TypeError", "Request");
+			assertEqual(await roda("new XMLHttpRequest().open('GET', '/x')"), "SyntaxError", "XMLHttpRequest");
+			assertEqual(await roda("importScripts('/x')"), "SyntaxError", "importScripts");
+			assertEqual(await roda("new WebSocket('/x')"), "SyntaxError", "WebSocket");
+			assertEqual(await roda("new Worker('/x')"), "SyntaxError", "Worker");
+		`,
+	}),
+	cadeiaTest(
+		"http-response-type",
+		`
+			assertEqual((await fetch("/cab")).type, "basic", "same origin");
+			assertEqual((await fetch(outra + "/cab")).type, "cors", "another origin");
+			assertEqual((await fetch("data:,x")).type, "basic", "data:");
+			assertEqual(new Response("x").type, "default", "a constructed response");
+		`
+	),
 	httpTest(
 		"http-methods",
 		`

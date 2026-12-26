@@ -45,6 +45,31 @@ const uploadTest = (
 
 export default [
 	uploadTest(
+		"uploads-xhr-progress",
+		`
+			const envia = (corpo) => new Promise((r) => {
+				const x = new XMLHttpRequest();
+				const visto = [];
+				for (const t of ["loadstart", "progress", "load", "loadend"])
+					x.upload.addEventListener(t, (e) => visto.push([t, e.loaded, e.total, e.lengthComputable]));
+				x.onreadystatechange = () => { if (x.readyState === 2) visto.push(["cabecalhos"]); };
+				x.onload = () => r(visto);
+				x.open("POST", "/upload");
+				x.send(corpo);
+			});
+			const visto = await envia("x".repeat(300000));
+			const tipos = visto.map((v) => v[0]);
+			assertEqual(tipos[0], "loadstart", "the first event");
+			const fim = visto.filter((v) => v[0] === "progress").pop();
+			assert(fim, "a progress event");
+			assertEqual(fim.slice(1).join(), "300000,300000,true", "the last progress");
+			assertEqual(tipos.filter((t) => t === "load").length, 1, "one load");
+			assertEqual(tipos.filter((t) => t === "loadend").length, 1, "one loadend");
+			assert(tipos.indexOf("loadend") < tipos.indexOf("cabecalhos"), "the upload ends before the response: " + tipos);
+			assertEqual((await envia(null)).length, 1, "a request without a body has no upload events");
+		`
+	),
+	uploadTest(
 		"uploads-formdata-with-file",
 		`
 			const fd = new FormData();

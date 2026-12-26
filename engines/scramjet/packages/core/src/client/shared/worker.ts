@@ -1,3 +1,4 @@
+import { comEnderecoDoSite } from "@client/shared/excecao";
 import { ScramjetClient } from "@client/index";
 import { prefixoDoPerfil } from "@client/perfil";
 import { excecaoDoNavegador } from "@client/shared/excecao";
@@ -110,6 +111,12 @@ export default function (client: ScramjetClient, _self: GlobalThis) {
 	client.Proxy("Worklet.prototype.addModule", {
 		apply(ctx) {
 			if (ctx.args[0]) ctx.args[0] = client.rewriteUrl(ctx.args[0]);
+			const promessa = ctx.call() as Promise<void>;
+			ctx.return(
+				client.natives.call("Promise.prototype.catch", promessa, (erro: unknown) => {
+					throw comEnderecoDoSite(client, erro);
+				}),
+			);
 		},
 	});
 }
