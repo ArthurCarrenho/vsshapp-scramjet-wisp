@@ -259,13 +259,15 @@ export function rewriteUrl(
 			return url;
 		}
 
-		// Tirar o fragmento faz o navegador analisar o endereço de novo, e a maioria não tem um.
+		// Tirar o fragmento faz o navegador analisar o endereço de novo, e a maioria não tem um. Ele
+		// segue como o site o escreveu, sem o codec, e nunca chega ao servidor: é por ele que o
+		// navegador acha o elemento, aplica o `:target` e lê um `#:~:text=`. O `#` sozinho também
+		// conta, porque leva ao topo da página sem carregá-la de novo.
 		let realHash = "";
-		const hash = realUrl.hash;
-		if (hash) {
-			realHash = "#" + context.interface.codecEncode(hash.slice(1));
-			realUrl.hash = "";
-		} else if (realUrl.href.endsWith("#")) {
+		const inteiro = realUrl.href;
+		const cerquilha = inteiro.indexOf("#");
+		if (cerquilha >= 0) {
+			realHash = inteiro.slice(cerquilha);
 			realUrl.hash = "";
 		}
 
@@ -313,8 +315,8 @@ export function unrewriteUrl(url: string | URL, context: ScramjetContext) {
 			dbg.error("unrewriteurl: unexpected url", url);
 			return url;
 		}
-		const decodedHash = context.interface.codecDecode(realUrl.hash.slice(1));
-		const realHash = decodedHash ? "#" + decodedHash : "";
+		const cerquilha = realUrl.href.indexOf("#");
+		const realHash = cerquilha >= 0 ? realUrl.href.slice(cerquilha) : "";
 		realUrl.hash = "";
 		realUrl.search = "";
 
@@ -344,4 +346,28 @@ export function unrewriteUrl(url: string | URL, context: ScramjetContext) {
 		dbg.error("unrewriteurl: unexpected url", url);
 		return url;
 	}
+}
+
+/**
+ * O endereço, já reescrito, que uma navegação para `destino` leva ao navegador quando ela só muda o
+ * fragmento do documento em `atual`. A consulta que o motor põe no endereço (`parametros`) difere de
+ * um pedido para outro, e com ela o navegador carregaria a página de novo por causa de um `#`. Os
+ * dois endereços chegam reescritos, e a resposta é `null` quando a navegação troca de documento.
+ */
+export function soOFragmento(
+	destino: string,
+	atual: string,
+	context: ScramjetContext
+): string | null {
+	const cerquilha = destino.indexOf("#");
+	if (cerquilha < 0 || !String_startsWith(destino, context.prefix.href)) return null;
+	if (!String_startsWith(atual, context.prefix.href)) return null;
+	// Um `data:` vai sem o codec, e o `?` dele faz parte do conteúdo.
+	if (String_startsWith(destino, context.prefix.href + "data:")) return null;
+
+	const semFragmento = atual.split("#", 1)[0];
+	const mesmo =
+		destino.slice(0, cerquilha).split("?", 1)[0] === semFragmento.split("?", 1)[0];
+
+	return mesmo ? semFragmento + destino.slice(cerquilha) : null;
 }
