@@ -61,15 +61,21 @@ function compilarNativo(
 	const novoCorpo = reescrito.slice(abre + 2, -3);
 
 	const args = novosParametros ? [novosParametros, novoCorpo] : [novoCorpo];
-	const tipados = exigeConfiavel(client)
-		? args.map((a) => embrulhar(client, "TrustedScript", a))
-		: args;
 
 	let criada: Function | undefined;
 	registrarCompilacao(client, () =>
 		criada ? `(${client.natives.call("Function.prototype.toString", criada)})` : ""
 	);
-	criada = Reflect_apply(ctx.fn, undefined, tipados) as Function;
+	// Num documento que exige Trusted Types, o `Function` do Chrome leva até o texto assinado à
+	// política padrão do site, que veria o código do motor, e o recusa quando não há uma. O `eval`
+	// aceita o texto assinado, e este é o mesmo texto que o `Function` compilaria.
+	criada = exigeConfiavel(client)
+		? (client.natives.call(
+				"eval",
+				null,
+				embrulhar(client, "TrustedScript", `(${cabeca}${novosParametros}\n) {\n${novoCorpo}\n})`),
+			) as Function)
+		: (Reflect_apply(ctx.fn, undefined, args) as Function);
 	client.box.fontesDinamicas.set(criada, original);
 	// O script que o V8 compila é `(cabeça parâmetros\n) {\ncorpo\n})`; o corpo começa em outro
 	// ponto do texto que o rewriter devolveu.

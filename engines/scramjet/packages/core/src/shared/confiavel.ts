@@ -1,15 +1,17 @@
 import type { ScramjetClient } from "@client/index";
+import { metasDeCsp } from "@client/csp";
+import { SCRAMJETCLIENT } from "@/symbols";
 import { Object_defineProperty } from "@/shared/snapshot";
 
 // vssh fork: os valores de Trusted Types que o motor reescreve.
 //
-// Num documento que exige Trusted Types (`require-trusted-types-for 'script'`, que a CSP de um
-// `<meta>` traz até o navegador, ver `politicaDoMeta`), o `eval`, o `Function`, o texto de um
-// `<script>` e o `innerHTML` só aceitam o objeto de uma política. Uma string vai à política padrão
-// do site, que a aprova ou recusa. O motor reescreve o valor antes de ele chegar ao navegador, e o
-// que sai da reescrita é uma string: sem cuidado, a política do site recebia o código do motor, e
-// o código que ela liberou chegava ao navegador como string recusada. O quadro do Turnstile para no
-// primeiro `Function` assim.
+// Num documento que exige Trusted Types (`require-trusted-types-for 'script'`, que a CSP traz até o
+// navegador, ver `politicaDoMeta` e `politicaDoCabecalho`), o `eval`, o texto de um `<script>` e o
+// `innerHTML` só aceitam o objeto de uma política. Uma string vai à política padrão do site, que a
+// aprova ou recusa. O motor reescreve o valor antes de ele chegar ao navegador, e o que sai da
+// reescrita é uma string: sem cuidado, a política do site recebia o código do motor, e o código que
+// ela liberou chegava ao navegador como string recusada. O quadro do Turnstile para no primeiro
+// `Function` assim.
 //
 // O caminho de cada valor fica o de um navegador sem o motor. Um objeto da política do site já foi
 // liberado, e a reescrita dele volta embrulhada pela política do motor. Uma string vai à política
@@ -74,17 +76,18 @@ function politicaDe(client: ScramjetClient): any {
 	return politica;
 }
 
-function metaExige(client: ScramjetClient, doc: Document): boolean {
-	let metas: ArrayLike<Element>;
+const EXIGE = /require-trusted-types-for\s+'script'/i;
+
+function cabecalhoExige(win: any): boolean {
 	try {
-		metas = client.natives.call(
-			"Document.prototype.querySelectorAll",
-			doc,
-			'meta[http-equiv="content-security-policy" i]',
-		);
+		return EXIGE.test(win[SCRAMJETCLIENT]?.initHeaders?.get("content-security-policy") ?? "");
 	} catch {
 		return false;
 	}
+}
+
+function metaExige(client: ScramjetClient, doc: Document): boolean {
+	const metas = metasDeCsp(client, doc);
 	for (let i = 0; i < metas.length; i++) {
 		const politica =
 			client.natives.call(
@@ -92,15 +95,15 @@ function metaExige(client: ScramjetClient, doc: Document): boolean {
 				metas[i],
 				"scramjet-attr-content",
 			) || "";
-		if (/require-trusted-types-for\s+'script'/i.test(politica)) return true;
+		if (EXIGE.test(politica)) return true;
 	}
 
 	return false;
 }
 
 /**
- * Se o documento exige Trusted Types, pela CSP de um `<meta>` (a política original fica no atributo
- * guardado). Um `about:blank` herda a CSP de quem o criou, que é o quadro pai.
+ * Se o documento exige Trusted Types, pela CSP do cabeçalho ou de um `<meta>` (a política original
+ * fica no atributo guardado). Um `about:blank` herda a CSP de quem o criou, que é o quadro pai.
  */
 export function exigeConfiavel(client: ScramjetClient): boolean {
 	const doc = (client.global as any).document;
@@ -110,7 +113,7 @@ export function exigeConfiavel(client: ScramjetClient): boolean {
 	let win: any = client.global;
 	let atual: Document = doc;
 	for (let nivel = 0; nivel < 8; nivel++) {
-		if (metaExige(client, atual)) {
+		if (cabecalhoExige(win) || metaExige(client, atual)) {
 			exigidos.add(doc);
 
 			return true;
