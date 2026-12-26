@@ -103,6 +103,15 @@ function cssUnrewriteTest(props: {
 
 export default [
 	cssRewriteTest({
+		// O tema de ícones do VS Code escreve o endereço com `CSS.escape`.
+		name: "css-rewrite-url-com-escapes",
+		url: "https://cdn.example/a.b/x(1).woff",
+		fn: (url, encoded) => [
+			`src: url("${url.replace(/[:/.()]/g, "\\$&")}"), url(\\68 ttps://cdn.example/a.b/x\\28 1\\29.woff)`,
+			`src: url("${encoded.replace("(", "%28").replace(")", "%29")}"), url(${encoded.replace("(", "%28").replace(")", "%29")})`,
+		],
+	}),
+	cssRewriteTest({
 		name: "rewriter-css-url",
 		url: "/assets/bg.png",
 		fn: (url, encoded) => [

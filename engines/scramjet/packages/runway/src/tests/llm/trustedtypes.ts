@@ -514,4 +514,52 @@ export default [
 			});
 		},
 	}),
+
+	// Each HTML sink takes the site's object and refuses its plain string. The
+	// parsed tree still goes through the engine's rewrite.
+	serverTest({
+		name: "trustedtypes-html-sinks-take-the-policy-object",
+		async start(server, _port, { pass, fail }) {
+			server.on("request", (req, res) => {
+				const url = new URL(req.url!, "http://x");
+				if (url.pathname === "/result") {
+					res.end();
+					const got = url.searchParams.get("got");
+					if (got === "ok") pass();
+					else fail(`got ${got}`);
+				} else if (url.pathname === "/") {
+					res.writeHead(200, {
+						"content-type": "text/html",
+						"content-security-policy": "require-trusted-types-for 'script'",
+					});
+					res.end(`<!doctype html><body><script>
+						const pol = trustedTypes.createPolicy("site", { createHTML: (s) => s });
+						const html = '<p><a href="/x">oi</a></p>';
+						const shadow = () => document.createElement("div").attachShadow({ mode: "open" });
+						const sinks = {
+							parse: (v) => new DOMParser().parseFromString(v, "text/html").body,
+							parseXml: (v) => new DOMParser().parseFromString(v, "text/xml"),
+							parseUnsafe: (v) => Document.parseHTMLUnsafe(v).body,
+							inner: (v) => { const d = document.createElement("div"); d.innerHTML = v; return d },
+							setUnsafe: (v) => { const d = document.createElement("div"); d.setHTMLUnsafe(v); return d },
+							shadowInner: (v) => { const r = shadow(); r.innerHTML = v; return r },
+							shadowUnsafe: (v) => { const r = shadow(); r.setHTMLUnsafe(v); return r },
+						};
+						const wrong = [];
+						for (const [name, put] of Object.entries(sinks)) {
+							try {
+								const a = put(pol.createHTML(html)).querySelector("a");
+								if (a.textContent !== "oi" || a.getAttribute("href") !== "/x") wrong.push(name + " tree");
+							} catch (e) { wrong.push(name + " object " + e.name) }
+							try { put(html); wrong.push(name + " string accepted") } catch {}
+						}
+						fetch("/result?got=" + encodeURIComponent(wrong.join() || "ok"));
+					</script>`);
+				} else {
+					res.writeHead(404);
+					res.end();
+				}
+			});
+		},
+	}),
 ];

@@ -57,12 +57,13 @@ export function nonceDosScripts(client: ScramjetClient): string | undefined {
 		try {
 			const metas = metasDeCsp(client, win.document);
 			for (let i = 0; i < metas.length; i++) {
-				const original = client.natives.call(
+				// A política traduzida traz também o nonce que o motor pôs numa de hashes.
+				const traduzida = client.natives.call(
 					"Element.prototype.getAttribute",
 					metas[i],
-					"scramjet-attr-content",
+					"content",
 				);
-				const nonce = original && nonceDaPolitica(original);
+				const nonce = traduzida && nonceDaPolitica(traduzida);
 				if (nonce) return nonce;
 			}
 			if (!String(win.location.href).startsWith("about:") || win.parent === win) return undefined;
