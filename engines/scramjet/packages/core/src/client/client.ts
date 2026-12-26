@@ -23,7 +23,7 @@ import {
 } from "@/shared";
 import { iswindow } from "./entry";
 import { SingletonBox } from "./singletonbox";
-import { cspRecusa } from "./csp";
+import { cspRecusa, nonceDosScripts } from "./csp";
 import { ScramjetConfig } from "@/types";
 import { Tap } from "@/Tap";
 import {
@@ -404,6 +404,9 @@ export class ScramjetClient {
 				return client.urlInterna;
 			},
 			recusaImagem: (url: string) => cspRecusa(client, "img-src", url),
+			get nonce() {
+				return iswindow ? nonceDosScripts(client) : undefined;
+			},
 			get base() {
 				const doSite = client.urlInterna;
 				if (

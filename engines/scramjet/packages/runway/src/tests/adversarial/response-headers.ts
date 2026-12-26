@@ -9,6 +9,32 @@ import { serverTest } from "../../testcommon.ts";
 // depend on.
 
 export default [
+	// WhatsApp Web sends this policy. Passed on, it moves the document to another agent, and the page
+	// that hosts the tab loses its title, its zoom and everything else it reads from the document.
+	serverTest({
+		name: "respheaders-document-isolation-stays-in-the-host-agent",
+		scramjetOnly: true,
+		autoPass: true,
+		js: `
+			const f = document.createElement("iframe");
+			f.src = "/isolated";
+			document.body.append(f);
+			await new Promise((r) => (f.onload = r));
+			assertEqual(f.contentDocument?.title, "isolated", "the host still reads the document");
+		`,
+		start: async (server) => {
+			server.on("request", (req, res) => {
+				if (res.headersSent) return;
+				if (req.url!.split("?")[0] !== "/isolated") return;
+				res.writeHead(200, {
+					"Content-Type": "text/html",
+					"Document-Isolation-Policy": "isolate-and-require-corp",
+					"Origin-Agent-Cluster": "?0",
+				});
+				res.end("<!doctype html><title>isolated</title>");
+			});
+		},
+	}),
 	serverTest({
 		name: "respheaders-multiple-set-cookie",
 		autoPass: true,

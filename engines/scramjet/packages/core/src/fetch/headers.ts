@@ -29,6 +29,12 @@ const SEC_HEADERS = new _Set([
 	"expect-ct",
 	"feature-policy",
 	"origin-isolation",
+	// A origem de um documento proxiado é a do portal, e o quadro dele tem de ficar no mesmo agente que
+	// o shell. Com um destes cabeçalhos do site, o Chrome põe os dois em agentes separados, e o shell
+	// não lê mais o documento da aba. O isolamento que o site pediu está em `client/shared/isolamento.ts`.
+	"document-isolation-policy",
+	"document-isolation-policy-report-only",
+	"origin-agent-cluster",
 	"strict-transport-security",
 	"upgrade-insecure-requests",
 	"x-content-type-options",
@@ -37,6 +43,11 @@ const SEC_HEADERS = new _Set([
 	"x-permitted-cross-domain-policies",
 	"x-powered-by",
 	"x-xss-protection",
+	// Os relatórios que o navegador manda por conta própria. Eles sairiam da rede de quem lê, fora do
+	// motor, com o endereço do portal dentro.
+	"report-to",
+	"reporting-endpoints",
+	"nel",
 	// This needs to be emulated, but for right now it isn't that important of a feature to be worried about
 	// https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Clear-Site-Data
 	"clear-site-data",
@@ -239,6 +250,20 @@ const DIRETIVAS_COMO_ESTAO = new Set([
 	"require-trusted-types-for",
 	"trusted-types",
 ]);
+
+/** O nonce que a política pede aos scripts, ou `undefined`. */
+export function nonceDaPolitica(valor: string): string | undefined {
+	for (const nome of ["script-src-elem", "script-src", "default-src"]) {
+		for (const bruta of valor.split(";")) {
+			const partes = bruta.trim().split(/\s+/);
+			if (partes[0].toLowerCase() !== nome) continue;
+
+			return partes.map((f) => /^'nonce-(.+)'$/i.exec(f)?.[1]).find(Boolean);
+		}
+	}
+
+	return undefined;
+}
 
 export function politicaDoMeta(valor: string, prefixo?: string): string | null {
 	const diretivas = new Map<string, string[]>();

@@ -1,4 +1,5 @@
 import type { ScramjetClient } from "@client/index";
+import { nonceDaPolitica } from "@/fetch/headers";
 import { _URL, String } from "@/shared/snapshot";
 
 // vssh fork: as fontes de host da CSP do site, conferidas no cliente.
@@ -44,6 +45,34 @@ export function metasDeCsp(client: ScramjetClient, doc: Document): ArrayLike<Ele
 	} catch {}
 
 	return [];
+}
+
+/**
+ * O nonce que a CSP de um `<meta>` pede aos scripts deste documento. Um `about:blank` ou um `srcdoc`
+ * herda a de quem o criou, que é o quadro pai.
+ */
+export function nonceDosScripts(client: ScramjetClient): string | undefined {
+	let win: any = client.global;
+	for (let nivel = 0; nivel < 8; nivel++) {
+		try {
+			const metas = metasDeCsp(client, win.document);
+			for (let i = 0; i < metas.length; i++) {
+				const original = client.natives.call(
+					"Element.prototype.getAttribute",
+					metas[i],
+					"scramjet-attr-content",
+				);
+				const nonce = original && nonceDaPolitica(original);
+				if (nonce) return nonce;
+			}
+			if (!String(win.location.href).startsWith("about:") || win.parent === win) return undefined;
+			win = win.parent;
+		} catch {
+			return undefined;
+		}
+	}
+
+	return undefined;
 }
 
 function politicas(client: ScramjetClient): string[] {

@@ -18,7 +18,7 @@ import {
 // vssh fork: o isolamento de origem que o site vê é o que ele pediu.
 //
 // O Chrome isola de outras origens o documento que vem com `Cross-Origin-Opener-Policy:
-// same-origin` e um `Cross-Origin-Embedder-Policy`. O site lê o resultado em `crossOriginIsolated`,
+// same-origin` e um `Cross-Origin-Embedder-Policy`, ou com um `Document-Isolation-Policy`. O site lê o resultado em `crossOriginIsolated`,
 // no nome `SharedArrayBuffer` do global, em `performance.measureUserAgentSpecificMemory` e no passo
 // do relógio, 5 µs isolado e 100 µs fora. Pelo motor, quem isola de verdade é a página que hospeda
 // as abas: quando ela é isolada, todo documento proxiado também é, e um site que não pediu nada
@@ -119,6 +119,10 @@ function decidir(client: ScramjetClient): boolean {
 
 		return !!criador && criador.isolado === true;
 	}
+
+	// O `Document-Isolation-Policy` isola o documento sozinho, sem depender de quem está em volta.
+	const dip = valor(client.initHeaders?.get("document-isolation-policy"));
+	if (dip.startsWith("isolate-and-") && confiavel(url)) return true;
 
 	const coep = PEDE_COEP.includes(valor(client.initHeaders?.get("cross-origin-embedder-policy")));
 	if (!coep || !confiavel(url)) return false;
