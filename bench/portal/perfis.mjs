@@ -67,11 +67,14 @@ const r = await pag.evaluate(async (site) => {
 		await new Promise((ok, no) => { const r = indexedDB.open("banco"); r.onupgradeneeded = () => r.result.createObjectStore("${v}");
 			r.onsuccess = () => { r.result.close(); ok(); }; r.onerror = no; });
 		await (await caches.open("cache-${v}")).put("/x", new Response("${v}"));
-		const d = await navigator.storage.getDirectory(); await d.getFileHandle("arq-${v}", { create: true });`;
+		const d = await navigator.storage.getDirectory(); await d.getFileHandle("arq-${v}", { create: true });
+		await navigator.storageBuckets.open("balde-${v}");
+		await new Promise((ok) => navigator.locks.request("trava-${v}", () => { ok(); return new Promise(() => {}); }));`;
 	const LER = `
 		const nomes = []; for await (const n of (await navigator.storage.getDirectory()).keys()) nomes.push(n);
 		return { cookie: document.cookie, local: localStorage.getItem("k"), sessao: sessionStorage.getItem("k"),
-			bancos: (await indexedDB.databases()).map((b) => b.name).join(), caches: (await caches.keys()).join(), arquivos: nomes.join() };`;
+			bancos: (await indexedDB.databases()).map((b) => b.name).join(), caches: (await caches.keys()).join(), arquivos: nomes.join(),
+			baldes: (await navigator.storageBuckets.keys()).join(), travas: (await navigator.locks.query()).held.map((t) => t.name).join() };`;
 	const OUVIR = `window.__ouvi = []; const c = new BroadcastChannel("sala"); c.onmessage = (e) => window.__ouvi.push(e.data);
 		addEventListener("storage", (e) => window.__ouvi.push("storage:" + e.key)); window.__canal = c;`;
 	for (const p of Object.values(perfis)) await na(p, OUVIR);
@@ -94,6 +97,7 @@ const r = await pag.evaluate(async (site) => {
 		local: Object.keys(localStorage), sessao: Object.keys(sessionStorage),
 		bancos: (await indexedDB.databases()).map((b) => b.name), caches: await caches.keys(),
 		arquivos: await (async () => { const l = []; for await (const n of (await navigator.storage.getDirectory()).keys()) l.push(n); return l; })(),
+		baldes: await navigator.storageBuckets.keys(),
 	});
 	saida.comTudo = await noDisco();
 	perfis.b.f.element.remove();
@@ -109,9 +113,10 @@ await portal.fechar();
 await sites.fechar();
 
 const falhas = [];
-const vazio = (o) => !o.cookie && !o.local && !o.sessao && !o.bancos && !o.caches && !o.arquivos && !o.ouviu && !o.servidor;
+const vazio = (o) => !o.cookie && !o.local && !o.sessao && !o.bancos && !o.caches && !o.arquivos && !o.baldes && !o.travas && !o.ouviu && !o.servidor;
 const cheio = (o, v) => /sid=/.test(o.servidor) && /sess=/.test(o.servidor) && o.servidor.includes(`js=${v}`) && o.cookie.includes(`js=${v}`)
-	&& o.local === v && o.sessao === v && o.bancos === "banco" && o.caches === `cache-${v}` && o.arquivos === `arq-${v}`;
+	&& o.local === v && o.sessao === v && o.bancos === "banco" && o.caches === `cache-${v}` && o.arquivos === `arq-${v}`
+	&& o.baldes === `balde-${v}` && o.travas === `trava-${v}`;
 const conferir = (fase, quem, ok, o) => { if (!ok) falhas.push(`${fase}, perfil ${quem}: ${JSON.stringify(o)}`); };
 const p1 = r["depois de a"], p2 = r["depois de b"];
 conferir("a entrou", "a", cheio(p1.a, "a"), p1.a);
@@ -120,8 +125,8 @@ conferir("a entrou", "b", vazio(p1.b), p1.b);
 conferir("b entrou", "b", cheio(p2.b, "b"), p2.b);
 conferir("b entrou", "a", cheio(p2.a, "a") && !p2.a.ouviu, p2.a);
 conferir("b entrou", "padrao", vazio(p2.padrao), p2.padrao);
-const deB = (d) => Object.values(d).flat().filter((n) => n.startsWith("b~") || n.endsWith("~b"));
-if (deB(r.comTudo).length < 5) falhas.push(`a leitura do disco não vê as guardas de b: ${JSON.stringify(r.comTudo)}`);
+const deB = (d) => Object.values(d).flat().filter((n) => n.startsWith("b~") || n.startsWith("b_") || n.endsWith("~b"));
+if (deB(r.comTudo).length < 6) falhas.push(`a leitura do disco não vê as guardas de b: ${JSON.stringify(r.comTudo)}`);
 if (r.comTudo.bancos.some((n) => n.endsWith("~b"))) falhas.push("os cookies do perfil volátil foram para o disco");
 if (deB(r.semB).length) falhas.push(`sobrou no disco depois de apagar b: ${deB(r.semB)}`);
 if (!cheio({ ...r.aContinua, servidor: p2.a.servidor }, "a")) falhas.push(`apagar b mexeu em a: ${JSON.stringify(r.aContinua)}`);

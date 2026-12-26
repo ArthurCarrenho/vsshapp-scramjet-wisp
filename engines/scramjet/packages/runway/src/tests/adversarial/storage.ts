@@ -235,4 +235,25 @@ export default [
 			localStorage.removeItem("pw");
 		`,
 	}),
+	// Locks and storage buckets are origin-wide, and every proxied site shares the proxy's origin.
+	basicTest({
+		name: "storage-locks-and-buckets-keep-the-site-names",
+		js: `
+			const out = [];
+			await navigator.locks.request("job", async (lock) => {
+				out.push(lock.name, lock.mode, (await navigator.locks.query()).held.map((l) => l.name));
+				out.push(await navigator.locks.request("job", { ifAvailable: true }, (l) => l));
+				await navigator.locks.request("shared", { mode: "shared" }, (l) => { out.push(l.name, l.mode); });
+			});
+			for (const call of [() => navigator.locks.request("-x", () => {}), () => navigator.locks.request("x")])
+				await call().catch((e) => out.push(e.name));
+			const buckets = navigator.storageBuckets;
+			const inbox = await buckets.open("inbox");
+			out.push(inbox.name, await buckets.keys());
+			for (const bad of ["Upper", "_x", ""]) await buckets.open(bad).catch((e) => out.push(e.name + ":" + e.message));
+			await buckets.delete("inbox");
+			out.push(await buckets.keys());
+			assertConsistent("out", out);
+		`,
+	}),
 ];
