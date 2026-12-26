@@ -382,6 +382,8 @@ export default [
 				if ([...e.changed, ...e.deleted].some((c) => c.name === "lax"))
 					seen.push([e.changed.map((c) => c.name), e.deleted.map((c) => c.name)]);
 			});
+			// Chrome starts to watch its cookie jar a moment after the first listener.
+			await new Promise((r) => setTimeout(r, 200));
 			document.cookie = "lax=1; path=/; max-age=100";
 			const [cookie] = (await cookieStore.getAll()).filter((c) => c.name === "lax");
 			assertEqual(cookie.sameSite, "lax", "sameSite");
