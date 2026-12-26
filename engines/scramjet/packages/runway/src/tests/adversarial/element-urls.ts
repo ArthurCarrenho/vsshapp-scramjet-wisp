@@ -7,6 +7,23 @@ import { basicTest } from "../../testcommon.ts";
 
 export default [
 	basicTest({
+		name: "elurls-src-setter-skips-the-pages-setattribute",
+		js: `
+			const script = document.createElement("script");
+			const nativo = script.setAttribute;
+			let chamadas = 0;
+			script.setAttribute = function (nome, valor) {
+				if (++chamadas > 5) throw new Error("the src setter called the page's setAttribute");
+				if (nome === "src") this.src = valor;
+				else nativo.call(this, nome, valor);
+			};
+			script.setAttribute("src", "/a.js");
+			assertEqual(chamadas, 1, "one call");
+			assertEqual(script.src, location.origin + "/a.js", "src");
+			assertEqual(script.getAttribute("src"), "/a.js", "the attribute");
+		`,
+	}),
+	basicTest({
 		name: "elurls-audio-artwork-and-storage-area",
 		js: `
 			const audio = new Audio("/x.mp3");
