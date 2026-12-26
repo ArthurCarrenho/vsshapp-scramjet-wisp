@@ -20,6 +20,7 @@ export const QP = {
 	initiatorOrigin: "$io",
 	fetchSite: "$fs",
 	crossSiteRedirect: "$csr",
+	origemOpaca: "$onull",
 	fakeDataURL: "$fakedataurl",
 	isolado: "$coi",
 	autor: "$au",
@@ -155,6 +156,7 @@ export function parseRequest(
 		trackedClient,
 		hadExtraParams,
 		crossSiteRedirect: params.crossSiteRedirect === "1",
+		origemOpaca: params.origemOpaca === "1",
 		fetchSiteState,
 		fetchInitiatorOrigin: params.initiatorOrigin || undefined,
 		// TODO: should really just be a boolean

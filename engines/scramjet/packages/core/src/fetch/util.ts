@@ -24,6 +24,24 @@ export function isDocument(parsed: ScramjetFetchParsed) {
 	return parsed.destination === "document" || parsed.destination === "iframe";
 }
 
+const POLITICAS_DE_REFERENCIADOR = [
+	"no-referrer",
+	"no-referrer-when-downgrade",
+	"same-origin",
+	"origin",
+	"strict-origin",
+	"origin-when-cross-origin",
+	"strict-origin-when-cross-origin",
+	"unsafe-url",
+];
+
+/** A política que um cabeçalho `Referrer-Policy` dá: a última da lista que o navegador conhece. */
+export function politicaDeReferenciador(cabecalho: string | null | undefined): string | null {
+	const lista = (cabecalho ?? "").split(",").map((p) => p.trim().toLowerCase());
+
+	return lista.filter((p) => POLITICAS_DE_REFERENCIADOR.includes(p)).pop() ?? null;
+}
+
 export function createReferrerString(
 	clientUrl: URL,
 	resource: URL,

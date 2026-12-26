@@ -19,3 +19,16 @@ export function excecaoDoNavegador(client: ScramjetClient, mensagem: string, nom
 
 	return excecao;
 }
+
+/** O erro do navegador com o endereço do site onde a mensagem traz o do motor. */
+export function comEnderecoDoSite(client: ScramjetClient, erro: any) {
+	const prefixo = client.context.prefix.href;
+	const mensagem = erro?.message;
+	if (typeof mensagem !== "string" || !mensagem.includes(prefixo)) return erro;
+	const doSite = mensagem
+		.split(prefixo)
+		.map((parte, i) => (i ? parte.replace(/^[^\s'"]+/, (fim) => client.unrewriteUrl(prefixo + fim)) : parte))
+		.join("");
+
+	return excecaoDoNavegador(client, doSite, erro.name);
+}

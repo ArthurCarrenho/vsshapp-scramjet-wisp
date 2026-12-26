@@ -140,6 +140,23 @@ export default function (client: ScramjetClient) {
 		},
 	});
 
+	// Para o navegador todo pedido da página é da mesma origem, a do motor.
+	client.Trap("Response.prototype.type", {
+		get(ctx) {
+			const tipo = ctx.get() as ResponseType;
+			if (tipo !== "basic") return tipo;
+			const url = client.descriptors.get("Response.prototype.url", ctx.this) as string;
+			if (!url.startsWith(client.context.prefix.href)) return tipo;
+			try {
+				const { origin, protocol } = new _URL(client.unrewriteUrl(url));
+
+				return /^https?:$/.test(protocol) && origin !== client.url.origin ? "cors" : tipo;
+			} catch {
+				return tipo;
+			}
+		},
+	});
+
 	// vssh fork: os cabeçalhos de uma resposta são o mesmo objeto a cada leitura, e o nativo quando
 	// não há o que desfazer: no Chrome `r.headers === r.headers`, e o objeto recusa `append`. Uma
 	// cópia sai só quando o `Link` leva endereços do motor ou o `Server-Timing` leva a marca da rede

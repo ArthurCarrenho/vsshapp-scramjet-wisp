@@ -14,7 +14,7 @@ import { ehDoMotor, rewriteUrl, unrewriteBlob, unrewriteUrl } from "@rewriters/u
 import { QP, parseRequest } from "./parse";
 import { siteRegistravel } from "@/shared/site";
 import { ScramjetHeaders } from "@/shared";
-import { isDocument, isRedirect, normalizeContentType } from "./util";
+import { isDocument, isRedirect, normalizeContentType, politicaDeReferenciador } from "./util";
 import { rewriteBody } from "./body";
 import { Tap } from "@/Tap";
 import {
@@ -26,6 +26,16 @@ import {
 import { _URL } from "@/shared/snapshot";
 import { MARCA_DE_REDE } from "@/shared/rede";
 import { aprenderDicas, prepararDicas } from "./dicas";
+
+const parametrosDaCadeia = () => [
+	QP.topFrame,
+	QP.parentFrame,
+	QP.isIframe,
+	QP.mode,
+	QP.credentials,
+	QP.destination,
+	QP.isolado,
+];
 
 export async function doHandleFetch(
 	handler: ScramjetFetchHandler,
@@ -115,7 +125,9 @@ export async function doHandleFetch(
 		response.rawHeaders
 	);
 
-	if (isRedirect(response)) {
+	// O endereço de outro esquema (`mailto:`, o retorno de um login a um aplicativo) segue como o
+	// servidor o escreveu.
+	if (isRedirect(response) && ehDoMotor(new _URL(responseHeaders.get("location")), handler.context)) {
 		const location = new _URL(responseHeaders.get("location"));
 		const referer = newheaders.get("Referer");
 
@@ -169,9 +181,34 @@ export async function doHandleFetch(
 		if (crossSiteRedirect) location.searchParams.set(QP.crossSiteRedirect, "1");
 		if (propagatedFetchSite)
 			location.searchParams.set(QP.fetchSite, propagatedFetchSite);
+		// O `rewriteUrl` escreve a origem de quem redirecionou. Sem uma página que tenha pedido, o
+		// destino é o de um endereço digitado, com `Sec-Fetch-Site: none`.
 		if (initiatorOriginUrl)
 			location.searchParams.set(QP.initiatorOrigin, initiatorOriginUrl.origin);
+		else location.searchParams.delete(QP.initiatorOrigin);
 		if (parsed.isModule) location.searchParams.set(QP.isModule, "module");
+
+		// O que o cliente escreveu no endereço sobre o pedido vale até o fim da cadeia: o quadro em
+		// que ela corre, o modo, as credenciais e o destino.
+		for (const parametro of parametrosDaCadeia()) {
+			const valor = request.rawUrl.searchParams.get(parametro);
+			if (valor !== null) location.searchParams.set(parametro, valor);
+		}
+
+		const politica = politicaDeReferenciador(
+			ScramjetHeaders.fromRawHeaders(response.rawHeaders).get("referrer-policy")
+		);
+		if (politica) location.searchParams.set(QP.referrerPolicy, politica);
+
+		const destino = unrewriteUrl(location, handler.context);
+		if (
+			parsed.origemOpaca ||
+			(initiatorOriginUrl &&
+				initiatorOriginUrl.origin !== parsed.url.origin &&
+				_URL.canParse(destino) &&
+				new _URL(destino).origin !== parsed.url.origin)
+		)
+			location.searchParams.set(QP.origemOpaca, "1");
 
 		responseHeaders.set("location", location.href);
 	}

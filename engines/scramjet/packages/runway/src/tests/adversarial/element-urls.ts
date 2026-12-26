@@ -7,6 +7,22 @@ import { basicTest } from "../../testcommon.ts";
 
 export default [
 	basicTest({
+		name: "elurls-audio-artwork-and-storage-area",
+		js: `
+			const audio = new Audio("/x.mp3");
+			assertEqual(audio.outerHTML, '<audio preload="auto" src="/x.mp3"></audio>', "new Audio() keeps the written src");
+			assertEqual(audio.src, location.origin + "/x.mp3", "the resolved src");
+			const capa = new MediaMetadata({ artwork: [{ src: "/i.png" }] });
+			assertEqual(capa.artwork[0].src, location.origin + "/i.png", "artwork resolves against the page");
+			const quadro = document.createElement("iframe");
+			document.body.append(quadro);
+			const janela = quadro.contentWindow;
+			const evento = new Promise((r) => janela.addEventListener("storage", r, { once: true }));
+			localStorage.setItem("area", "1");
+			assert((await evento).storageArea === janela.localStorage, "storageArea is the frame's localStorage");
+		`,
+	}),
+	basicTest({
 		name: "elurls-img-src",
 		js: `
 			const img = document.createElement("img");

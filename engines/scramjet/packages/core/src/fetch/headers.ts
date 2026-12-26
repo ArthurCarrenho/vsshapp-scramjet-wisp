@@ -392,9 +392,16 @@ export function rewriteRequestHeaders(
 			? new _URL(unrewriteUrl(rawOriginUrl, handler.context))
 			: rawOriginUrl;
 
+	// Depois de um redirecionamento quem pede continua sendo a página que começou a cadeia. O
+	// referenciador dela pode ter ficado no caminho, por uma política, e a origem não.
+	const depoisDeRedirecionar = parsed.referrerSourceUrl !== undefined;
+	const iniciador = depoisDeRedirecionar
+		? resolveFetchInitiatorUrl(request, parsed, handler)
+		: originUrl;
+
 	if (
-		rawOriginUrl &&
-		ehDoMotor(rawOriginUrl, handler.context)
+		iniciador &&
+		(depoisDeRedirecionar || ehDoMotor(rawOriginUrl, handler.context))
 	) {
 		// vssh fork: `Origin` como o Fetch o manda (https://fetch.spec.whatwg.org/#append-a-request-origin-header):
 		// num pedido CORS a outra origem e num método que não é GET nem HEAD. Uma imagem, um
@@ -404,8 +411,9 @@ export function rewriteRequestHeaders(
 		const metodoSimples = request.method === "GET" || request.method === "HEAD";
 		const corsDeFora =
 			computeFetchMode(request, parsed) === "cors" &&
-			originUrl.origin !== parsed.url.origin;
-		if (!metodoSimples || corsDeFora) headers.set("Origin", originUrl.origin);
+			(parsed.origemOpaca || iniciador.origin !== parsed.url.origin);
+		if (!metodoSimples || corsDeFora)
+			headers.set("Origin", parsed.origemOpaca ? "null" : iniciador.origin);
 		else headers.delete("Origin");
 
 		// vssh fork: um pedido que a página fez sem referenciador (`referrerPolicy: "no-referrer"`,
@@ -413,6 +421,7 @@ export function rewriteRequestHeaders(
 		// worker de blob: ou de um documento de blob: ou data: também, porque um endereço de
 		// esquema local não vira referenciador (https://w3c.github.io/webappsec-referrer-policy/#determine-requests-referrer).
 		const semReferenciador =
+			!originUrl ||
 			(parsed.referrerSourceUrl === undefined && request.referrer === "") ||
 			originUrl.protocol === "blob:" ||
 			originUrl.protocol === "data:";
@@ -422,7 +431,7 @@ export function rewriteRequestHeaders(
 		if (referer) headers.set("Referer", referer);
 	}
 
-	const sameSiteContext = computeSameSiteContext(request, parsed, originUrl);
+	const sameSiteContext = computeSameSiteContext(request, parsed, iniciador);
 	const cookies = handler.context.cookieJar.getCookies(
 		parsed.url,
 		false,
@@ -433,7 +442,7 @@ export function rewriteRequestHeaders(
 	// `same-origin` para a mesma origem de quem pede. Um `<script crossorigin>` de outro site ou um
 	// `fetch` com `credentials: "omit"` sai sem eles, como no Chrome.
 	headers.delete("Cookie");
-	if (cookies.length && levaCredenciais(request, parsed, originUrl)) {
+	if (cookies.length && levaCredenciais(request, parsed, iniciador)) {
 		headers.set("Cookie", cookies);
 	}
 
@@ -451,7 +460,7 @@ export function rewriteRequestHeaders(
 		parsed.url,
 		parsed.destination === "document" ||
 			(parsed.destination === "iframe" && !parsed.isIframe),
-		originUrl ? originUrl.origin : null
+		iniciador ? iniciador.origin : null
 	);
 
 	// vssh fork: o `Cache-Control` e o `Pragma` que o Chrome escreve a partir do modo de cache do

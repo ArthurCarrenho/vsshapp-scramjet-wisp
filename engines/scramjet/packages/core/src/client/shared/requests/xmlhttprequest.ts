@@ -87,6 +87,41 @@ export default function (client: ScramjetClient, self: Self) {
 		},
 	});
 
+	// O navegador entrega o corpo ao service worker de uma vez e só conta o `loadstart` do envio. Quem
+	// mostra uma barra espera o `progress` até o total e o `load`, e eles saem quando a resposta
+	// começa a chegar, que é quando o corpo inteiro já foi.
+	const enviosVigiados = new WeakSet<object>();
+	client.Trap("XMLHttpRequest.prototype.upload", {
+		get(ctx) {
+			const envio = ctx.get() as XMLHttpRequestUpload;
+			if (!envio || enviosVigiados.has(envio)) return envio;
+			enviosVigiados.add(envio);
+			let total = -1;
+			const ouvir = (alvo: object, tipo: string, faz: (e: ProgressEvent) => void) =>
+				client.natives.call("EventTarget.prototype.addEventListener", alvo, tipo, faz);
+			const fim = () => {
+				total = -1;
+			};
+			ouvir(envio, "loadstart", (e) => {
+				total = client.descriptors.get("ProgressEvent.prototype.total", e);
+			});
+			ouvir(envio, "loadend", fim);
+			ouvir(ctx.this, "loadend", fim);
+			ouvir(ctx.this, "readystatechange", () => {
+				if (total < 0 || client.descriptors.get("XMLHttpRequest.prototype.readyState", ctx.this) !== 2) return;
+				const medida = { lengthComputable: total > 0, loaded: total, total };
+				for (const tipo of ["progress", "load", "loadend"])
+					client.natives.call(
+						"EventTarget.prototype.dispatchEvent",
+						envio,
+						client.natives.construct("ProgressEvent", tipo, medida),
+					);
+			});
+
+			return envio;
+		},
+	});
+
 	client.Trap("XMLHttpRequest.prototype.status", {
 		get(ctx) {
 			const status = ctx.get() as number;

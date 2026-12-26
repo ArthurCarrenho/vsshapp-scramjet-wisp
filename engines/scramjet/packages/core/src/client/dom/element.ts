@@ -1431,7 +1431,12 @@ export default function (client: ScramjetClient, self: typeof window) {
 
 	client.Proxy("Audio", {
 		construct(ctx) {
-			if (ctx.args[0]) ctx.args[0] = client.rewriteUrl(ctx.args[0]);
+			if (ctx.args[0] === undefined) return;
+			// Pelo `src`, o atributo guarda o texto que o site escreveu, e o `outerHTML` o devolve.
+			const src = String(ctx.args[0]);
+			ctx.args.length = 0;
+			const audio = ctx.call() as HTMLAudioElement;
+			audio.src = src;
 		},
 	});
 	client.Proxy("Text.prototype.appendData", {
