@@ -303,6 +303,11 @@ export async function apagarPerfil(perfil: string): Promise<void> {
 	} catch {
 		// um navegador sem OPFS não tem o que apagar
 	}
+
+	const baldes = (navigator as any).storageBuckets;
+	for (const nome of (await baldes?.keys()) ?? []) {
+		if (nome.startsWith(`${perfil}_`)) await baldes.delete(nome);
+	}
 }
 
 function makeId(): string {
