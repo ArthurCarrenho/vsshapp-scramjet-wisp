@@ -110,6 +110,7 @@ export default function (client: ScramjetClient, self: Self) {
 	// reentrância e não é contrato de lugar nenhum — e o valor de retorno desta função vira o
 	// `.stack` que o site enxerga, então errar aqui é entregar pilha vazia ou `undefined` a todo
 	// código que lê pilha. Montar a partir de `stack` é o caminho documentado e é estável.
+	const ErroNativo = self.Error;
 	const closure = (error: any, stack: any[]) => {
 		if (lendoPilhaCrua()) return stack;
 
@@ -263,10 +264,12 @@ export default function (client: ScramjetClient, self: Self) {
 		// O formatador que o site pôs recebe os quadros como o Chrome os daria a ele.
 		const doSite = client.pstDoSite;
 		if (typeof doSite === "function")
-			return Reflect_apply(doSite, self.Error, [error, quadros.map((q) => sitioDe(client, q))]);
+			return Reflect_apply(doSite, ErroNativo, [error, quadros.map((q) => sitioDe(client, q))]);
 
 		return linhas.length ? cabecalho + "\n" + linhas.join("\n") : cabecalho;
 	};
+
+	client.pstDoMotor = closure;
 
 	// ⚠ `client.Trap` NÃO serve aqui, e é por isso que esta flag não fazia nada.
 	//

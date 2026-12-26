@@ -227,6 +227,8 @@ export class ScramjetClient {
 	natives: NativeStore;
 	/** O `Error.prepareStackTrace` que o site pôs (ver `shared/wrap.ts`). */
 	pstDoSite: unknown = undefined;
+	/** O formatador que o `cleanErrors` instala no `Error`, que nenhum site pode ler. */
+	pstDoMotor: unknown = null;
 	descriptors: DescriptorStore;
 	wrapfn: (i: any, ...args: any) => any;
 

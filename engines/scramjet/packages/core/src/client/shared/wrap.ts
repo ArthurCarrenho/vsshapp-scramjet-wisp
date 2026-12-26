@@ -216,19 +216,22 @@ export default function (client: ScramjetClient, self: GlobalThis) {
 
 	// vssh fork: o `Error.prepareStackTrace` do site. O formatador que o `cleanErrors` instala no
 	// `Error` (ver `error.ts`) é o que o V8 chama, e num Chrome sem o motor a propriedade não
-	// existe. O site lê e escreve a dele aqui: `undefined` até ele mesmo pôr um valor.
+	// existe. O site lê e escreve a dele aqui: `undefined` até ele mesmo pôr um valor. O `Error` é
+	// o da carga: um site que troca o global (o WebContainer põe o do Node) continua usando o nativo,
+	// e receberia o formatador do motor como se fosse o dele. Uma subclasse herda a leitura.
 	const ocultaPst = client.flagEnabled("cleanErrors");
+	const ErroNativo = self.Error;
 	Object_defineProperty(
 		self.Object.prototype,
 		client.config.globals.wrappropertybase + "prepareStackTrace",
 		{
 			get: function () {
-				if (ocultaPst && this === self.Error) return client.pstDoSite;
+				const valor = this.prepareStackTrace;
 
-				return this.prepareStackTrace;
+				return ocultaPst && valor === client.pstDoMotor ? client.pstDoSite : valor;
 			},
 			set(value: any) {
-				if (ocultaPst && this === self.Error) {
+				if (ocultaPst && this === ErroNativo) {
 					client.pstDoSite = value;
 
 					return;

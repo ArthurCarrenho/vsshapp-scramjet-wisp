@@ -25,6 +25,10 @@ import {
 	type TrackedHistoryState,
 } from "@mercuryworkshop/scramjet";
 
+// Guardados na carga: o Worker do WebContainer (StackBlitz) apaga estes nomes do global e continua
+// recebendo mensagens, e um ouvinte daqui que os lesse na hora derrubaria o Worker.
+const Porta = MessagePort;
+const Canal = MessageChannel;
 const MessagePort_postMessage = MessagePort.prototype.postMessage;
 const postMessage = (
 	port: MessagePort,
@@ -82,7 +86,7 @@ class RemoteTransport implements ProxyTransport {
 
 	/** Uma porta a mais para o mesmo transporte, que vai a um worker criado por este contexto. */
 	novaPorta(): MessagePort {
-		const canal = new MessageChannel();
+		const canal = new Canal();
 		void this.rpc.call("abrirPorta", canal.port2, [canal.port2]);
 
 		return canal.port1;
@@ -100,7 +104,7 @@ class RemoteTransport implements ProxyTransport {
 		(data: Blob | ArrayBuffer | string) => void,
 		(code: number, reason: string) => void,
 	] {
-		const channel = new MessageChannel();
+		const channel = new Canal();
 		const port = channel.port1;
 		this.rpc
 			.call(
@@ -253,7 +257,7 @@ export function loadWorker(init: {
 function esperarTransporte(transport: RemoteTransport) {
 	const tirar = (ev: MessageEvent) => {
 		const porta = ev.data?.$scramjet$transporte;
-		if (!(porta instanceof MessagePort)) return;
+		if (!(porta instanceof Porta)) return;
 		ev.stopImmediatePropagation();
 		if (transport.port) porta.close();
 		else transport.conectar(porta);
@@ -374,7 +378,7 @@ class ExecutionContextWrapper {
 		public global: typeof globalThis,
 		public init: Init
 	) {
-		const channel = new MessageChannel();
+		const channel = new Canal();
 		this.transport = new RemoteTransport(channel.port1);
 		sw?.postMessage(
 			{
