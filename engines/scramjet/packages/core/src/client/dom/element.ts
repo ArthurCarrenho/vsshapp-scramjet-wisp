@@ -1,3 +1,4 @@
+import { baseDoElemento, metaComBase, metaDoNo } from "@client/dom/base-inerte";
 import { criadorDe } from "@client/criador";
 import { htmlRules } from "@/shared/htmlRules";
 import {
@@ -17,6 +18,7 @@ import { rewriteJs } from "@rewriters/js";
 import { rewriteBlob } from "@rewriters/url";
 import { SCRAMJETCLIENT } from "@/symbols";
 import { ScramjetClient } from "@client/index";
+import { SCRAMTAG } from "@client/shared/sourcemaps";
 import {
 	getScriptBlockTypeString,
 	isHtmlMimeType,
@@ -179,6 +181,7 @@ export default function (client: ScramjetClient, self: typeof window) {
 		formaction: [self.HTMLButtonElement, self.HTMLInputElement],
 		srcdoc: [self.HTMLIFrameElement],
 		poster: [self.HTMLVideoElement],
+		srcset: [self.HTMLImageElement, self.HTMLSourceElement],
 		imagesrcset: [self.HTMLLinkElement],
 		content: [self.HTMLMetaElement],
 		allow: [self.HTMLIFrameElement],
@@ -205,10 +208,10 @@ export default function (client: ScramjetClient, self: typeof window) {
 
 	const attrs = Object_keys(attrObject);
 
-	// A propriedade do atributo `formaction` se chama `formAction`. Sem a troca dela, a página que
-	// escreve `botao.formAction = "/enviar"` deixa no atributo o endereço cru, e o formulário vai
-	// para a origem do motor.
-	const propriedadeDe: Record<string, string> = { formaction: "formAction" };
+	// A propriedade cujo nome não é o do atributo. Sem a troca dela, a página que escreve
+	// `botao.formAction = "/enviar"` deixa no atributo o endereço cru, e o formulário vai para a origem
+	// do motor.
+	const propriedadeDe: Record<string, string> = { formaction: "formAction", imagesrcset: "imageSrcset" };
 
 	for (const attr of attrs) {
 		for (const element of attrObject[attr]) {
@@ -220,8 +223,7 @@ export default function (client: ScramjetClient, self: typeof window) {
 				element.prototype,
 				propriedade,
 			);
-			// O atributo sem propriedade no Chrome (`imagesrcset`, que é `imageSrcset`) não ganha
-			// uma.
+			// O atributo sem propriedade neste navegador não ganha uma.
 			if (!descriptor) continue;
 			const acessores = {
 				get() {
@@ -237,11 +239,20 @@ export default function (client: ScramjetClient, self: typeof window) {
 						}
 					}
 					if (["src", "data", "href", "action", "formaction", "poster"].includes(attr)) {
-						return enderecoDoSite(client, descriptor.get.call(this));
+						const endereco = descriptor.get.call(this);
+						// O código de um `javascript:` está reescrito no atributo, e o do site, no guardado.
+						if (typeof endereco === "string" && endereco.startsWith("javascript:")) {
+							try {
+								return new _URL(this.getAttribute(attr)).href;
+							} catch {}
+						}
+
+						return enderecoDoSite(client, endereco);
 					}
 					// O `content` de um `<meta>` só muda numa CSP, e o do site está no atributo guardado.
 					// O do `srcdoc` leva os scripts do motor.
-					if (attr === "content" || attr === "allow" || attr === "integrity" || attr === "srcdoc") {
+					// O `srcset` se lê como foi escrito, sem resolver os endereços.
+					if (["content", "allow", "integrity", "srcdoc", "srcset", "imagesrcset"].includes(attr)) {
 						return this.getAttribute(attr) ?? "";
 					}
 
@@ -277,6 +288,44 @@ export default function (client: ScramjetClient, self: typeof window) {
 			});
 		}
 	}
+
+	// O `sandbox` escrito pela propriedade passa pela regra do atributo, e a lista que o site lê tem as
+	// marcas dele. Ela é a de um `<iframe>` solto, e o que muda nela volta ao atributo.
+	const listasDeSandbox = new WeakMap<Element, { solto: Element; lista: DOMTokenList }>();
+	client.Trap("HTMLIFrameElement.prototype.sandbox", {
+		get(ctx) {
+			const quadro = ctx.this as Element;
+			// Um `this` que não é um `<iframe>` recebe o erro do navegador.
+			ctx.get();
+			let par = listasDeSandbox.get(quadro);
+			if (!par) {
+				const solto = client.natives.call("Document.prototype.createElement", self.document, "iframe") as Element;
+				const lista = client.descriptors.get("HTMLIFrameElement.prototype.sandbox", solto) as DOMTokenList;
+				const nativos = self.DOMTokenList.prototype as any;
+				for (const metodo of ["add", "remove", "toggle", "replace"])
+					Object_defineProperty(lista, metodo, {
+						value: (...args: unknown[]) => {
+							const saida = Reflect_apply(nativos[metodo], lista, args);
+							quadro.setAttribute("sandbox", client.natives.call("Element.prototype.getAttribute", solto, "sandbox") ?? "");
+
+							return saida;
+						},
+						configurable: true,
+						writable: true,
+					});
+				listasDeSandbox.set(quadro, (par = { solto, lista }));
+			}
+			const doSite = quadro.getAttribute("sandbox");
+			if (doSite === null) client.natives.call("Element.prototype.removeAttribute", par.solto, "sandbox");
+			else if (doSite !== client.natives.call("Element.prototype.getAttribute", par.solto, "sandbox"))
+				client.natives.call("Element.prototype.setAttribute", par.solto, "sandbox", doSite);
+
+			return par.lista;
+		},
+		set(ctx, valor) {
+			(ctx.this as Element).setAttribute("sandbox", String(valor));
+		},
+	});
 
 	client.Trap("HTMLImageElement.prototype.currentSrc", {
 		get(ctx) {
@@ -348,10 +397,13 @@ export default function (client: ScramjetClient, self: typeof window) {
 				try {
 					dono = (doc as any)[SCRAMJETCLIENT];
 				} catch {}
-				if (!dono)
-					return typeof nativo === "string" && nativo.startsWith(client.context.prefix.href)
-						? client.unrewriteUrl(nativo)
-						: nativo;
+				if (!dono) {
+					// O nativo resolve o `<base>` contra o endereço do motor.
+					const url = client.descriptors.get("Document.prototype.URL", doc) as string;
+					const semElemento = url.startsWith(client.context.prefix.href) ? client.unrewriteUrl(url) : url;
+
+					return baseDoElemento(client, doc, semElemento)?.href ?? semElemento;
+				}
 			}
 			const criador = !doc || doc === self.document ? criadorDe(client) : null;
 			const semElemento = criador ? (criador.global.document.baseURI as string) : client.urlInterna.href;
@@ -447,7 +499,7 @@ export default function (client: ScramjetClient, self: typeof window) {
 					return ruleList.fn(
 						texto,
 						client.context,
-						client.meta,
+						metaDoNo(client, ctx.this),
 						ruleList.fn.length > 3 ? collectAttributeMap(client, ctx.this, name, texto) : undefined,
 					);
 				};
@@ -505,7 +557,7 @@ export default function (client: ScramjetClient, self: typeof window) {
 				const ret = ruleList.fn(
 					value,
 					client.context,
-					client.meta,
+					metaDoNo(client, ctx.this),
 					ruleList.fn.length > 3 ? collectAttributeMap(client, ctx.this, name, value) : undefined,
 				);
 
@@ -554,7 +606,7 @@ export default function (client: ScramjetClient, self: typeof window) {
 					return ruleList.fn(
 						texto,
 						client.context,
-						client.meta,
+						metaDoNo(client, ctx.this),
 						ruleList.fn.length > 3 ? collectAttributeMap(client, ctx.this, name, texto) : undefined,
 					);
 				};
@@ -656,7 +708,7 @@ export default function (client: ScramjetClient, self: typeof window) {
 					return rewriteCss(html, client.context, client.meta);
 				}
 				try {
-					return rewriteFragmento(html, client.context, client.meta, {
+					return rewriteFragmento(html, client.context, metaDoNo(client, ctx.this), {
 						loadScripts: false,
 						inline: true,
 						source: client.urlInterna.href,
@@ -763,46 +815,60 @@ export default function (client: ScramjetClient, self: typeof window) {
 			return unrewriteCss(text, client.context);
 		}
 		if (element && client.box.instanceof(element, "Element")) {
-			return comScriptsOriginais(element, text);
+			return comTextosOriginais(element, text);
 		}
+		// O texto de um shadow root ou de um fragmento só leva o do motor quando tem a marca dele.
+		if (
+			element &&
+			(text.includes(client.context.prefix.href) || text.includes(SCRAMTAG)) &&
+			client.box.instanceof(element, "DocumentFragment")
+		)
+			return comTextosOriginais(element, text);
 		return text;
 	};
 
-	// O `textContent` de um elemento junta o texto dos scripts que ele contém, e o de cada script
-	// reescrito volta ao original, na ordem do documento.
-	const comScriptsOriginais = (element: Element, text: string) => {
-		let scripts: ArrayLike<Element>;
+	// O `textContent` de um elemento junta o texto dos scripts e das folhas que ele contém, e o de
+	// cada um que foi reescrito volta ao original, na ordem do documento.
+	const comTextosOriginais = (element: Element, text: string) => {
+		const temFolha = text.includes(client.context.prefix.href);
+		let nos: ArrayLike<Element>;
 		try {
 			// A coleção por nome de tag é do navegador, que guarda a contagem enquanto a árvore não
 			// muda; o seletor percorre a árvore inteira a cada leitura.
-			if (client.natives.call("Element.prototype.getElementsByTagName", element, "script").length === 0)
+			const fragmento = client.box.instanceof(element, "DocumentFragment");
+			if (
+				!temFolha &&
+				!fragmento &&
+				client.natives.call("Element.prototype.getElementsByTagName", element, "script").length === 0
+			)
 				return text;
-			scripts = client.natives.call(
-				"Element.prototype.querySelectorAll",
-				element,
-				"script[scramjet-attr-script-source-src]",
+			nos = client.natives.call(
+				fragmento ? "DocumentFragment.prototype.querySelectorAll" : "Element.prototype.querySelectorAll",
+				element as any,
+				"script[scramjet-attr-script-source-src]" + (temFolha ? ",style" : ""),
 			);
 		} catch {
 			return text;
 		}
-		if (!scripts || scripts.length === 0) return text;
+		if (!nos || nos.length === 0) return text;
 		let saida = "";
 		let cursor = 0;
-		for (let i = 0; i < scripts.length; i++) {
-			const script = scripts[i];
+		for (let i = 0; i < nos.length; i++) {
 			const reescrito = client.descriptors.get(
 				"Node.prototype.textContent",
-				script,
+				nos[i],
 			) as string;
 			if (!reescrito) continue;
 			const onde = text.indexOf(reescrito, cursor);
 			if (onde < 0) continue;
 			const fonte = client.natives.call(
 				"Element.prototype.getAttribute",
-				script,
+				nos[i],
 				"scramjet-attr-script-source-src",
 			);
-			saida += text.slice(cursor, onde) + base64Decode(fonte);
+			saida +=
+				text.slice(cursor, onde) +
+				(fonte === null ? unrewriteCss(reescrito, client.context) : base64Decode(fonte));
 			cursor = onde + reescrito.length;
 		}
 
@@ -1105,6 +1171,8 @@ export default function (client: ScramjetClient, self: typeof window) {
 
 	client.Proxy("Element.prototype.getHTML", {
 		apply(ctx) {
+			// Sem opções, o `getHTML` é o `innerHTML`; com elas, ele escreve também os shadow roots.
+			if (ctx.args[0] === undefined) return ctx.return(htmlDoSite(ctx.this as Node, false));
 			ctx.return(unrewriteHtml(ctx.call()));
 		},
 	});
@@ -1116,7 +1184,7 @@ export default function (client: ScramjetClient, self: typeof window) {
 				"TrustedHTML",
 				ctx.args[1],
 				(html) =>
-					rewriteFragmento(html, client.context, client.meta, {
+					rewriteFragmento(html, client.context, metaDoNo(client, ctx.this), {
 						loadScripts: false,
 						inline: true,
 						source: client.urlInterna.href,
@@ -1452,6 +1520,22 @@ export default function (client: ScramjetClient, self: typeof window) {
 		},
 	);
 
+	// Num quadro em sandbox sem `allow-scripts` nenhum script do motor roda, e o cliente dele nasce daqui
+	// quando o documento carrega. É por ele que o ambiente ouve o clique num link do quadro.
+	client.natives.call(
+		"EventTarget.prototype.addEventListener",
+		self.document,
+		"load",
+		(e: Event) => {
+			const quadro = e.target as HTMLIFrameElement;
+			if (nomeLocal.call(quadro) !== "iframe") return;
+			const sandbox = client.natives.call("Element.prototype.getAttribute", quadro, "sandbox") as string | null;
+			// O acessor instala o cliente na janela que ainda não tem um.
+			if (sandbox !== null && !sandbox.includes("allow-scripts")) void quadro.contentWindow;
+		},
+		true,
+	);
+
 	client.Trap(
 		[
 			"HTMLIFrameElement.prototype.contentDocument",
@@ -1467,8 +1551,13 @@ export default function (client: ScramjetClient, self: typeof window) {
 				);
 				if (!realwin) return realwin;
 
-				if (!(SCRAMJETCLIENT in realwin)) {
-					client.init.hookSubcontext(realwin, ctx.this);
+				try {
+					if (!(SCRAMJETCLIENT in realwin)) {
+						client.init.hookSubcontext(realwin, ctx.this);
+					}
+				} catch {
+					// um quadro em sandbox tem origem opaca, e a janela dele recusa a leitura
+					return null;
 				}
 				// o documento de um quadro de outra origem é `null`, como no Chrome
 				if (vistaDe(client, realwin) !== realwin) return null;
@@ -1516,7 +1605,7 @@ export default function (client: ScramjetClient, self: typeof window) {
 				"TrustedHTML",
 				original,
 				(html) =>
-					rewriteFragmento(html, client.context, client.meta, {
+					rewriteFragmento(html, client.context, metaComBase(client, client.urlInterna), {
 						loadScripts: false,
 						inline: true,
 						source: client.urlInterna.href,

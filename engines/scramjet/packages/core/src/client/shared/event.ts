@@ -3,6 +3,7 @@ import { SCRAMJETCLIENT } from "@/symbols";
 import { ScramjetClient } from "@client/index";
 import { AnyFunction } from "@/types";
 import { getOwnPropertyDescriptorHandler } from "@client/helpers";
+import { raizOpaca } from "@client/opaca";
 import { vistaDeFora } from "@client/janela-cruzada";
 import { particaoDoStorage } from "@client/dom/storage";
 import {
@@ -107,7 +108,7 @@ export default function (client: ScramjetClient, self: Self) {
 								hospedeiro = hospedeiro.slice(0, -portaPadrao.length);
 							alvoOrigem = esquema + "://" + hospedeiro;
 						}
-						if (alvoOrigem !== client.urlInterna.origin) {
+						if (raizOpaca(client) || alvoOrigem !== client.urlInterna.origin) {
 							return false;
 						}
 					}
@@ -419,16 +420,20 @@ export default function (client: ScramjetClient, self: Self) {
 				// these are the `onmessage`, `onclick`, etc. properties
 				client.RawTrap(target, key, {
 					get(ctx) {
-						if (this[realOnEvent]) return this[realOnEvent];
+						const atual = ctx.get() as any;
+						if (typeof atual !== "function") return atual;
+						// O par só vale enquanto o navegador ainda tem o invólucro dele: o site
+						// pode ter posto outro tratador pelo atributo depois da propriedade.
+						const par = this[realOnEvent];
 
-						return ctx.get();
+						return par?.involucro === atual ? par.doSite : atual;
 					},
 					set(ctx, value: any) {
-						this[realOnEvent] = value;
-
 						if (typeof value !== "function") return ctx.set(value);
 
-						ctx.set(wraplistener(value));
+						const involucro = wraplistener(value);
+						this[realOnEvent] = { involucro, doSite: value };
+						ctx.set(involucro);
 					},
 				});
 			}

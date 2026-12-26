@@ -1,5 +1,6 @@
 import { criadorDe } from "@client/criador";
 import { IncrementalHtmlRewriter, rewriteFragmento } from "@rewriters/html";
+import { metaDoWrite } from "@client/dom/base-inerte";
 import { ScramjetClient } from "@client/index";
 import { SCRAMJETCLIENT } from "@/symbols";
 import { excecaoDoNavegador } from "@client/shared/excecao";
@@ -15,7 +16,7 @@ export default function (client: ScramjetClient, _self: Self) {
 	function getDocumentWriter(document: Document) {
 		let writer = client.box.writeRewriters.get(document);
 		if (!writer) {
-			writer = new IncrementalHtmlRewriter(client.context, client.meta, {
+			writer = new IncrementalHtmlRewriter(client.context, metaDoWrite(client), {
 				loadScripts: false,
 				inline: true,
 				source: client.urlInterna.href,

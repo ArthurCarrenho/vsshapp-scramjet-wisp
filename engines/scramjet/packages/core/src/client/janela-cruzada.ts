@@ -1,5 +1,6 @@
 import { SCRAMJETCLIENT } from "@/symbols";
 import type { ScramjetClient } from "@client/index";
+import { podeNavegar, raizOpaca } from "@client/opaca";
 import { excecaoDoNavegador } from "@client/shared/excecao";
 import { _URL, Object_defineProperty, Reflect_apply } from "@/shared/snapshot";
 import { POLLUTANT } from "@client/shared/realm";
@@ -37,6 +38,7 @@ export function origemDe(janela: any): string | null {
 			return null;
 		}
 		if (!cliente) return null;
+		if (raizOpaca(cliente)) return "null";
 		const href = cliente.urlInterna.href;
 		if (href !== "about:blank" && href !== "about:srcdoc") return cliente.urlInterna.origin;
 		let acima: any;
@@ -162,7 +164,10 @@ export function janelaAberta(client: ScramjetClient, alvo: any): any {
 function vistaDeAgora<T>(client: ScramjetClient, alvo: T): T {
 	const minha = origemDe(client.global);
 	const dele = origemDe(alvo);
-	if (!minha || !dele || minha === dele) return alvo;
+	if (!minha || !dele) return alvo;
+	if (minha === "null" && dele === "null") {
+		if (raizOpaca(client) === raizOpaca((alvo as any)[SCRAMJETCLIENT])) return alvo;
+	} else if (minha === dele) return alvo;
 
 	let cache = vistasPorCliente.get(client);
 	if (!cache) vistasPorCliente.set(client, (cache = new _WeakMap()));
@@ -215,7 +220,13 @@ function nativa(client: ScramjetClient, fn: Function, nome: string, tamanho: num
 }
 
 function navegar(client: ScramjetClient, alvo: any, url: unknown, trocar: boolean) {
-	const destino = new _URL(String(url), client.urlInterna.href).href;
+	const destino = new _URL(String(url), client.meta.base).href;
+	if (!podeNavegar(client, alvo))
+		throw excecaoDoNavegador(
+			client,
+			`${trocar ? "Failed to execute 'replace' on 'Location'" : "Failed to set a named property 'href' on 'Location'"}: The current window does not have permission to navigate the target frame to '${destino}'.`,
+			"SecurityError",
+		);
 	const deles: ScramjetClient = alvo[SCRAMJETCLIENT];
 	if (trocar) deles.locationProxy.replace(destino);
 	else deles.locationProxy.href = destino;

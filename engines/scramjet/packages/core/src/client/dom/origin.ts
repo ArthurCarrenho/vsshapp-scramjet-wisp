@@ -1,9 +1,11 @@
 import { ScramjetClient } from "@client/index";
+import { raizOpaca } from "@client/opaca";
 import { SCRAMJETCLIENT } from "@/symbols";
 
 export default function (client: ScramjetClient, self: Self) {
 	client.Trap("origin", {
 		get() {
+			if (raizOpaca(client)) return "null";
 			const url = client.url;
 			// vssh fork: um documento `about:srcdoc` ou `about:blank` herda a origem de quem o criou,
 			// e `new URL("about:srcdoc").origin` é `"null"`. O iframe `srcdoc` que um site monta dentro

@@ -1,4 +1,6 @@
+import { iswindow } from "@client/entry";
 import { ScramjetClient } from "@client/index";
+import { recusarOpaca } from "@client/opaca";
 import { prefixoDoPerfil } from "@client/perfil";
 import { Array_isArray, String } from "@/shared/snapshot";
 
@@ -6,6 +8,14 @@ import { Array_isArray, String } from "@/shared/snapshot";
 // a origem do site na frente, e o pedido de cada entrada é o endereço reescrito, o mesmo que o
 // service worker atende.
 export default function (client: ScramjetClient, _self: Self) {
+	if (iswindow)
+		client.Trap("caches", {
+			get(ctx) {
+				recusarOpaca(client, "Failed to read the 'caches' property from 'Window'", "caches");
+
+				return ctx.get();
+			},
+		});
 	const prefixo = () => `${prefixoDoPerfil(client)}${client.urlInterna.origin}@`;
 	const comPrefixo = (ctx: { args: any[] }) => {
 		if (ctx.args.length) ctx.args[0] = prefixo() + ctx.args[0];

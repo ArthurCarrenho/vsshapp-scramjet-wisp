@@ -1,5 +1,6 @@
 import { ScramjetClient } from "@client/index";
 import { prefixoDoPerfil } from "@client/perfil";
+import { recusarOpaca } from "@client/opaca";
 import { origemDe } from "@client/janela-cruzada";
 import {
 	Object_keys,
@@ -143,11 +144,13 @@ export default function (client: ScramjetClient, self: Self) {
 	// `Object.getOwnPropertyDescriptor(window, "localStorage")`.
 	client.Trap("localStorage", {
 		get() {
+			recusarOpaca(client, "Failed to read the 'localStorage' property from 'Window'", "storage");
 			return localStorageProxy;
 		},
 	});
 	client.Trap("sessionStorage", {
 		get() {
+			recusarOpaca(client, "Failed to read the 'sessionStorage' property from 'Window'", "storage");
 			return sessionStorageProxy;
 		},
 	});

@@ -7,6 +7,7 @@ import { AnyFunction } from "@/types";
 import { POLLUTANT } from "./realm";
 import { quadrosCrus } from "@client/pilha";
 import { embrulhar } from "@/shared/confiavel";
+import { raizOpaca } from "@client/opaca";
 import { ehVista, origemDe } from "@client/janela-cruzada";
 
 // O `targetOrigin` que o nativo aceita: `*`, `/`, ou uma URL absoluta, pelo mesmo parser de URL.
@@ -145,7 +146,9 @@ export default function (client: ScramjetClient, self: Self) {
 						callerClient.url.href === "about:blank";
 					ctx.args[0] = {
 						$scramjet$messagetype: "window",
-						$scramjet$origin: inherit
+						$scramjet$origin: raizOpaca(callerClient)
+							? "null"
+							: inherit
 							? callerClient.global.parent[SCRAMJETCLIENT].url.origin
 							: callerClient.url.origin,
 						$scramjet$data: ctx.args[0],
@@ -207,7 +210,7 @@ export default function (client: ScramjetClient, self: Self) {
 			ctx.args[0] = {
 				$scramjet$messagetype: "window",
 				// TODO: need to actually look up the broadcastchannel itself in box i think
-				$scramjet$origin: client.urlInterna.origin,
+				$scramjet$origin: (iswindow ? origemDe(self) : null) ?? client.urlInterna.origin,
 				$scramjet$data: ctx.args[0],
 			};
 		},

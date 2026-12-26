@@ -184,7 +184,8 @@ class RemoteTransport implements ProxyTransport {
 }
 
 // Um worker não tem `navigator.serviceWorker`.
-const sw = navigator.serviceWorker?.controller;
+const servico = navigator.serviceWorker;
+const sw = servico?.controller;
 
 type Init = {
 	config: Config;
@@ -304,7 +305,7 @@ function instalarOuvinteDeCookie() {
 	if (ouvinteDeCookieInstalado) return;
 	ouvinteDeCookieInstalado = true;
 
-	navigator.serviceWorker?.addEventListener("message", (event: MessageEvent) => {
+	servico?.addEventListener("message", (event: MessageEvent) => {
 		if (
 			!event.data?.$controller$setCookie ||
 			typeof event.data.$controller$setCookie !== "object"
@@ -336,7 +337,7 @@ function instalarOuvinteDeCookie() {
 		// UM ack, não um por contexto. O resolvedor do lado do SW some no primeiro, então os demais
 		// eram trabalho jogado fora.
 		if (typeof payload.id === "string") {
-			const targetSw = navigator.serviceWorker?.controller ?? sw;
+			const targetSw = servico?.controller ?? sw;
 			targetSw?.postMessage({ $sw$setCookieDone: { id: payload.id } });
 		}
 	});
@@ -354,7 +355,7 @@ function instalarOuvinteDeCookie() {
 	// `timed out waiting for set cookie`. Não era rede lenta: era a resposta parada esperando um ack
 	// que não tinha por onde chegar. E `document.cookie = ...` paga a mesma espera, pelo mesmo
 	// caminho.
-	navigator.serviceWorker?.startMessages?.();
+	servico?.startMessages?.();
 }
 
 /** A rota `/sincrono` fica na raiz do backend que serve o motor (`<raiz>/[v/<versao>/]scram/scramjet.js`). */

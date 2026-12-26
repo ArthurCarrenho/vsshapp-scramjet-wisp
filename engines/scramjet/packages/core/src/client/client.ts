@@ -13,6 +13,7 @@ import { LifecycleHooks } from "@client/events";
 import {
 	rewriteUrl,
 	RewriteUrlOptions,
+	rewriteBlob,
 	unrewriteUrl,
 	type URLMeta,
 	soOFragmento,
@@ -221,7 +222,6 @@ function findBox(global: Window, seen: Window[]): SingletonBox | null {
 export class ScramjetClient {
 	locationProxy: any;
 	indirectEval: any;
-	serviceWorker: ServiceWorkerContainer;
 	bare: BareCompatibleClient;
 
 	natives: NativeStore;
@@ -310,7 +310,6 @@ export class ScramjetClient {
 
 		this.bare = new BareCompatibleClient(init.transport);
 
-		this.serviceWorker = this.global.navigator.serviceWorker;
 
 		if (iswindow) {
 			global.document[SCRAMJETCLIENT] = this;
@@ -1092,6 +1091,9 @@ return { apply, construct };
 
 	unrewriteUrl(url: string | URL): string {
 		const texto = String(url);
+		// Um blob da página mora na origem do motor, e o endereço que o site conhece leva a dele.
+		if (texto.startsWith("blob:" + this.context.prefix.origin + "/"))
+			return rewriteBlob(texto, this.context, this.meta);
 		if (texto.length > 2048) return unrewriteUrl(texto, this.context);
 		let desfeito = this.enderecosDesfeitos.get(texto);
 		if (desfeito === undefined) {

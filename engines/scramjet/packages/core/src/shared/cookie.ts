@@ -134,6 +134,19 @@ export class CookieJar {
 		fromJs: boolean,
 		sameSiteContext: "strict" | "lax" | "cross-site" = "strict"
 	): string {
+		return this.listar(url, fromJs, sameSiteContext)
+			.map((cookie) =>
+				cookie.name ? `${cookie.name}=${cookie.value}` : cookie.value
+			)
+			.join("; ");
+	}
+
+	/** Os cookies que valem para um endereço, com os atributos de cada um. */
+	listar(
+		url: URL,
+		fromJs: boolean,
+		sameSiteContext: "strict" | "lax" | "cross-site" = "strict"
+	): Cookie[] {
 		const now = _Date.now();
 		const hostname = url.hostname;
 		const pathname = url.pathname;
@@ -174,11 +187,7 @@ export class CookieJar {
 			key = dot === -1 ? undefined : key.slice(dot + 1);
 		}
 
-		return validCookies
-			.map((cookie) =>
-				cookie.name ? `${cookie.name}=${cookie.value}` : cookie.value
-			)
-			.join("; ");
+		return validCookies;
 	}
 
 	load(cookies: string | Record<string, Cookie>) {
