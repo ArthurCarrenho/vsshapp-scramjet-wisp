@@ -20,8 +20,10 @@ import { cobrir } from "@client/shared/proto";
 // protótipo ouve `null`. O conjunto dos protótipos mora na caixa que os realms dividem, porque uma
 // página pergunta pelo objeto de outro quadro.
 //
-// Ficam de fora o literal `{ __proto__: null }`, os `groups` de uma expressão regular e o namespace
-// de um módulo: nenhum deles passa por uma função que o motor cobre.
+// O reescritor escreve o protótipo no literal `{ __proto__: null }`, passa por aqui a expressão
+// regular literal que dá um desses nomes a um grupo, e exporta com os dois nomes o que um módulo
+// chama assim (ver `rewriter/js/src/visitor.rs`). Fica de fora a expressão montada em
+// `new RegExp(texto)`.
 
 const NOMES = ["location", "parent", "top", "eval", "prepareStackTrace"];
 
@@ -37,6 +39,40 @@ export default function (client: ScramjetClient, self: GlobalThis) {
 		);
 	const { nulos } = client.box;
 	nulos.add(nulo);
+
+	const { exec } = self.RegExp.prototype;
+	const matchAll = self.RegExp.prototype[Symbol.matchAll];
+	const proxima = Reflect_getPrototypeOf("".matchAll(/a/g))!["next"];
+	const comGrupos = (resultado: RegExpExecArray | null) => {
+		if (resultado?.groups) Reflect_setPrototypeOf(resultado.groups, nulo);
+		if (resultado?.indices?.groups) Reflect_setPrototypeOf(resultado.indices.groups, nulo);
+
+		return resultado;
+	};
+	const propria = (dono: object, nome: PropertyKey, value: unknown) =>
+		Object_defineProperty(dono, nome, { value, writable: true, configurable: true });
+	Object_defineProperty(client.wrapfn, "nulo", { value: nulo });
+	Object_defineProperty(client.wrapfn, "regexp", {
+		value(re: RegExp) {
+			propria(re, "exec", function (this: RegExp, texto: string) {
+				return comGrupos(Reflect_apply(exec, this, [texto]));
+			});
+			// O `matchAll` procura com uma cópia da expressão, que não leva o `exec` acima.
+			propria(re, Symbol.matchAll, function (this: RegExp, texto: string) {
+				const achados = Reflect_apply(matchAll, this, [texto]);
+				propria(achados, "next", () => {
+					const passo = Reflect_apply(proxima, achados, []);
+					comGrupos(passo.value ?? null);
+
+					return passo;
+				});
+
+				return achados;
+			});
+
+			return re;
+		},
+	});
 
 	// O protótipo que `alvo` recebe no lugar de `null`. Um objeto congelado sem protótipo só aceita o
 	// `null` que ele já tem.

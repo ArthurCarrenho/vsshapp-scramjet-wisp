@@ -15,6 +15,41 @@ import { basicTest } from "../../testcommon.ts";
 
 export default [
 	basicTest({
+		name: "shadow-objects-without-a-prototype",
+		js: `
+			const r = /(?<top>a)(?<parent>b)/d.exec("ab");
+			assertEqual(r.groups.top + r.groups.parent, "ab", "regexp groups");
+			assertEqual(r.indices.groups.parent.join(), "1,2", "indices.groups");
+			assertEqual([..."aXa".matchAll(/(?<location>a)/g)].map((m) => m.groups.location).join(), "a,a", "matchAll");
+			assertEqual(Object.getPrototypeOf(r.groups), null, "groups still has no prototype");
+			const o = { __proto__: null, parent: 1, "top": 2 };
+			assertEqual(o.parent + o.top, 3, "a { __proto__: null } literal");
+			assertEqual(Object.getPrototypeOf(o), null, "the literal still has no prototype");
+			assertEqual(Object.keys(o).join(), "parent,top", "its keys");
+			const fonte = "export function parent() { return 1 } export const { location, b: [top] } = { location: 2, b: [3] }\\nconst x = 4; export { x as eval }";
+			const m = await import(URL.createObjectURL(new Blob([fonte], { type: "text/javascript" })));
+			assertEqual([m.parent(), m.location, m.top, m.eval].join(), "1,2,3,4", "a module namespace");
+			const a = { location: 1, parent: 2, top: 3 };
+			delete a?.location; delete (a.parent); delete a["top"];
+			assertEqual(Object.keys(a).length, 0, "delete in a chain and in parentheses");
+		`,
+	}),
+	basicTest({
+		name: "shadow-named-properties",
+		js: `
+			const p = document.createElement("p");
+			p.dataset.parent = "#x";
+			assertEqual(p.outerHTML, '<p data-parent="#x"></p>', "dataset writes the site's name");
+			assertEqual(p.dataset.parent, "#x", "dataset reads it back");
+			assert(p.dataset === p.dataset && p.dataset instanceof DOMStringMap, "dataset identity");
+			localStorage.top = "y";
+			assertEqual(localStorage.getItem("top"), "y", "localStorage writes the site's name");
+			assertEqual(localStorage.top, "y", "localStorage reads it back");
+			delete localStorage.top;
+			assertEqual(localStorage.top, undefined, "localStorage deletes it");
+		`,
+	}),
+	basicTest({
 		name: "shadow-super-members",
 		js: `
 			class Base {

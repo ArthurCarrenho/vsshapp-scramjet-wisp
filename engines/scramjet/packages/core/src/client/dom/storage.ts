@@ -44,9 +44,14 @@ export default function (client: ScramjetClient, self: Self) {
 	const doPrototipo = (target: Storage, prop: string) =>
 		Reflect_has(Reflect_getPrototypeOf(target)!, prop);
 
+	// `localStorage.top` chega aqui com o nome que o reescritor deu.
+	const base = client.config.globals.wrappropertybase;
+	const doSite = (prop: string) => (prop.startsWith(base) ? prop.slice(base.length) : prop);
+
 	const handler: ProxyHandler<Storage> = {
-		get(target, prop) {
-			if (typeof prop === "symbol") return Reflect_get(target, prop);
+		get(target, nome) {
+			if (typeof nome === "symbol") return Reflect_get(target, nome);
+			const prop = doSite(nome);
 			const p = particao();
 			switch (prop) {
 				// Sem os argumentos que o navegador exige, a chamada vai a ele como veio, e o
@@ -94,7 +99,7 @@ export default function (client: ScramjetClient, self: Self) {
 
 		set(target, prop, value) {
 			if (typeof prop === "symbol") return Reflect_set(target, prop, value);
-			target.setItem(particao() + prop, value);
+			target.setItem(particao() + doSite(prop), value);
 
 			return true;
 		},
@@ -109,7 +114,7 @@ export default function (client: ScramjetClient, self: Self) {
 		has(target, prop) {
 			if (typeof prop === "symbol") return Reflect_has(target, prop);
 
-			return target.getItem(particao() + prop) !== null || doPrototipo(target, prop);
+			return target.getItem(particao() + doSite(prop)) !== null || doPrototipo(target, doSite(prop));
 		},
 
 		ownKeys(target) {
