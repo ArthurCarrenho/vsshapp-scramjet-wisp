@@ -10,6 +10,7 @@ import {
 	ScramjetFetchRequest,
 	ScramjetFetchResponse,
 } from ".";
+import { enderecoNaRede } from "@/fetch/sem-isolamento";
 import { ehDoMotor, rewriteUrl, unrewriteBlob, unrewriteUrl } from "@rewriters/url";
 import { QP, parseRequest } from "./parse";
 import { siteRegistravel } from "@/shared/site";
@@ -262,7 +263,7 @@ export async function doNetworkFetch(
 	};
 	const reqprops: typeof handler.hooks.fetch.request.props = {
 		init,
-		url: parsed.url,
+		url: enderecoNaRede(parsed.url, parsed.destination, handler.crossOriginIsolated),
 	};
 	await Tap.dispatch(handler.hooks.fetch.request, reqcontext, reqprops);
 	let earlyResponse: BareResponse;

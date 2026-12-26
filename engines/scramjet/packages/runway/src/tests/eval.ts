@@ -853,4 +853,95 @@ export default [
 			pass();
 		`,
 	}),
+	basicTest({
+		name: "eval-regravado-no-global",
+		autoPass: false,
+		js: `
+			const src = [
+				"const mede = (nome) => {",
+				"  const dentro = 41;",
+				"  try { r[nome] = eval('dentro + 1'); } catch (e) { r[nome] = String(e); }",
+				"};",
+				"const r = {};",
+				"self.onmessage = () => {",
+				"  try {",
+				"    const k = 'eval';",
+				"    Object.defineProperty(self, k, { value: self[k], writable: true, configurable: true });",
+				"    mede('valor');",
+				"    Object.defineProperty(self, k, Object.getOwnPropertyDescriptor(self, k));",
+				"    mede('descritor');",
+				"    Reflect.defineProperty(self, k, { value: self.eval, writable: true, configurable: true });",
+				"    mede('reflect');",
+				"    Object.defineProperties(self, { eval: { value: self.eval, writable: true, configurable: true } });",
+				"    mede('varias');",
+				"    self[k] = self[k];",
+				"    mede('chave');",
+				"    Reflect.set(self, k, self[k]);",
+				"    mede('set');",
+				"    const minha = (x) => 'minha:' + x;",
+				"    Object.defineProperty(self, k, { value: minha, writable: true, configurable: true });",
+				"    mede('trocada');",
+				"    postMessage(r);",
+				"  } catch (e) { postMessage({ err: String(e) }); }",
+				"};",
+			].join("\\n");
+			const w = new Worker(URL.createObjectURL(new Blob([src], { type: "text/javascript" })));
+			const dados = await new Promise((resolve, reject) => {
+				w.onmessage = (e) => (e.data.err ? reject(new Error(e.data.err)) : resolve(e.data));
+				w.onerror = (e) => reject(new Error("worker error: " + e.message));
+				w.postMessage("go");
+			});
+			for (const nome of ["valor", "descritor", "reflect", "varias", "chave", "set"])
+				assertEqual(dados[nome], 42, "eval direto depois de regravar o global: " + nome);
+			assertEqual(dados.trocada, "minha:dentro + 1", "o eval do site no lugar do global");
+			pass();
+		`,
+	}),
+	basicTest({
+		name: "worker-sem-messageport-no-global",
+		autoPass: false,
+		js: `
+			const src = [
+				"for (const k of ['MessagePort', 'MessageChannel']) delete self[k];",
+				"self.onmessage = (e) => { postMessage({ dado: e.data, tipo: typeof MessagePort }); };",
+			].join("\\n");
+			const w = new Worker(URL.createObjectURL(new Blob([src], { type: "text/javascript" })));
+			const dados = await new Promise((resolve, reject) => {
+				w.onmessage = (e) => (e.data.err ? reject(new Error(e.data.err)) : resolve(e.data));
+				w.onerror = (e) => reject(new Error("worker error: " + e.message));
+				w.postMessage("go");
+			});
+			assertEqual(dados.dado, "go", "a mensagem chega ao worker que apagou MessagePort");
+			assertEqual(dados.tipo, "undefined", "o global continua apagado");
+			pass();
+		`,
+	}),
+	basicTest({
+		name: "error-do-site-no-lugar-do-global",
+		autoPass: false,
+		js: `
+			const src = [
+				"self.onmessage = () => {",
+				"  try {",
+				"    const Nativo = self.Error;",
+				"    class Meu extends Nativo {}",
+				"    self.Error = Meu;",
+				"    const antes = typeof Error.prepareStackTrace;",
+				"    Error.prepareStackTrace = (e, frames) => 'do site ' + frames.length;",
+				"    const pilha = String(new Error('x').stack);",
+				"    postMessage({ antes, pilha });",
+				"  } catch (e) { postMessage({ err: String(e) }); }",
+				"};",
+			].join("\\n");
+			const w = new Worker(URL.createObjectURL(new Blob([src], { type: "text/javascript" })));
+			const dados = await new Promise((resolve, reject) => {
+				w.onmessage = (e) => (e.data.err ? reject(new Error(e.data.err)) : resolve(e.data));
+				w.onerror = (e) => reject(new Error("worker error: " + e.message));
+				w.postMessage("go");
+			});
+			assertEqual(dados.antes, "undefined", "o formatador do motor não aparece no Error do site");
+			assert(typeof dados.pilha === "string", "a pilha se monta");
+			pass();
+		`,
+	}),
 ];
