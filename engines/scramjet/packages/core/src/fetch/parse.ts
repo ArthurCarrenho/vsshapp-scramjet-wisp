@@ -124,6 +124,15 @@ export function parseRequest(
 		(params.destination as RequestDestination | undefined) ||
 		(dependenciaDeWorker ? "script" : request.rawDestination);
 
+	// vssh fork: o módulo achado por uma chave de pasta do import map (`three/addons/`) chega sem a
+	// consulta do motor, porque o navegador monta o fim do endereço. Todo script que o motor
+	// escreve num documento leva alguma, e um script clássico pedido assim chega em `no-cors`.
+	const isModule =
+		params.isModule === "module" ||
+		(request.rawDestination === "script" &&
+			request.mode === "cors" &&
+			request.rawUrl.search === "");
+
 	const meta: URLMeta = {
 		origin: url,
 		base: url,
@@ -135,7 +144,7 @@ export function parseRequest(
 	const parsed: ScramjetFetchParsed = {
 		meta,
 		url,
-		isModule: params.isModule === "module",
+		isModule,
 		referrerPolicy: params.referrerPolicy,
 		referrerSourceUrl,
 		trackedClient,

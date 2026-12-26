@@ -221,6 +221,12 @@ class HTTPSession extends CurlSession {
       params.headers["Content-Type"] = request_obj.headers.get("Content-Type") || "";
     }
 
+    //vssh fork: um POST ou um PUT sem corpo leva "Content-Length: 0", como no fetch de um navegador.
+    //Sem ele há servidor que responde 411.
+    if (!body && /^(POST|PUT)$/i.test(params.method || "")) {
+      params.headers["Content-Length"] = "0";
+    }
+
     return body;
   }
 }

@@ -67,6 +67,7 @@ export type TransportToController = {
 			options?: CookieSyncOptions;
 		},
 	];
+	abrirPorta: [MessagePort];
 	connect: [
 		{
 			url: string;

@@ -28,6 +28,7 @@ struct WSResult {
   int closed;
   int bytes_left;
   int is_text;
+  int flags;
   char* buffer;
 };
 

@@ -44,6 +44,17 @@ export default function (client: ScramjetClient, _self: GlobalThis) {
 		return enderecoRecusado(client, url.href);
 	};
 
+	// O worker não alcança o service worker do motor, e recebe do dono a porta por onde os WebSockets
+	// dele saem. É a primeira mensagem dele, e o carregador do worker a tira da fila antes do site
+	// (`esperarTransporte` em `controller/src/inject.ts`).
+	const entregarTransporte = (
+		destino: any,
+		metodo: "Worker.prototype.postMessage" | "MessagePort.prototype.postMessage"
+	) => {
+		const porta = client.init.portaDoTransporte?.();
+		if (porta) client.natives.call(metodo, destino, { $scramjet$transporte: porta }, [porta]);
+	};
+
 	client.Proxy("Worker", {
 		construct(ctx) {
 			ctx.args[0] = comoOriginal(
@@ -60,21 +71,7 @@ export default function (client: ScramjetClient, _self: GlobalThis) {
 				"Worker constructor",
 			);
 
-			const worker = ctx.call();
-			// const conn = new BareMuxConnection();
-
-			// (async () => {
-			// 	const port = await conn.getInnerPort();
-			// 	client.natives.call(
-			// 		"Worker.prototype.postMessage",
-			// 		worker,
-			// 		{
-			// 			$scramjet$type: "baremuxinit",
-			// 			port,
-			// 		},
-			// 		[port]
-			// 	);
-			// })();
+			entregarTransporte(ctx.call(), "Worker.prototype.postMessage");
 		},
 	});
 
@@ -106,21 +103,7 @@ export default function (client: ScramjetClient, _self: GlobalThis) {
 				}
 			}
 
-			const worker = ctx.call();
-			// const conn = new BareMuxConnection();
-
-			// (async () => {
-			// 	const port = await conn.getInnerPort();
-			// 	client.natives.call(
-			// 		"MessagePort.prototype.postMessage",
-			// 		worker.port,
-			// 		{
-			// 			$scramjet$type: "baremuxinit",
-			// 			port,
-			// 		},
-			// 		[port]
-			// 	);
-			// })();
+			entregarTransporte((ctx.call() as SharedWorker).port, "MessagePort.prototype.postMessage");
 		},
 	});
 

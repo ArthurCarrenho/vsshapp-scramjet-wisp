@@ -25,7 +25,7 @@ pub(crate) enum RewriteType<'alloc: 'data, 'data> {
 	// `new Foo()` -> `new (Foo)()`
 	WrapNew,
 
-	/// `(cfg.importfn("cfg.base"))`
+	/// `import(x)` -> `import(cfg.importfn("cfg.base",x))`
 	ImportFn,
 	/// `cfg.metafn("cfg.base")`
 	MetaFn,
@@ -248,7 +248,16 @@ impl<'alloc: 'data, 'data> RewriteType<'alloc, 'data> {
 			)],
 			Self::WrapNew => smallvec![change!(span!(start), OpeningParen), change!(span!(end), ClosingParen { semi: false, replace: false })],
 			Self::SetRealmFn => smallvec![change!(span, SetRealmFn)],
-			Self::ImportFn => smallvec![change!(span, ImportFn)],
+			Self::ImportFn => smallvec![
+				change!(span!(start), ImportFn),
+				change!(
+					span!(end),
+					ClosingParen {
+						semi: false,
+						replace: false
+					}
+				)
+			],
 			Self::MetaFn => smallvec![change!(span, MetaFn)],
 			Self::ScramErr { ident } => smallvec![change!(span!(end), ScramErrFn { ident })],
 			Self::Scramitize => smallvec![

@@ -6,11 +6,17 @@ import { serverTest } from "../../testcommon.ts";
 // the pattern every bundler emits for workers, wasm binaries and locale files.
 
 const FILES: Record<string, string> = {
+	"/dados.json": `{"a":1}`,
 	"/p.js": `window.__preloaded = true;`,
 	"/mod.js": `export const v = "modvalue"; export const metaUrl = import.meta.url;`,
 	"/modchain.js": `import { v } from "/mod.js"; export const chained = "chain:" + v;`,
 	"/modrel.js": `import { v } from "./mod.js"; export const rel = "rel:" + v;`,
 	"/modsibling.js": `export const sibling = new URL("./mod.js", import.meta.url).href;`,
+	"/contador.js": `window.__contador = (window.__contador || 0) + 1; export const n = window.__contador;`,
+	"/usa-contador.js": `import { n } from "./contador.js"; export { n };`,
+	"/pasta/a.js": `export { v } from "nome-do-mapa"; export * from "nome-do-mapa"; export const url = import.meta.url;`,
+	"/pasta/escopo.js": `import { v } from "so-no-escopo"; export { v };`,
+	"/resolve.js": `export const daqui = import.meta.resolve("./mod.js"); export const doMapa = import.meta.resolve("nome-do-mapa");`,
 	"/classic.js": `
 		window.__classicRan = (window.__classicRan || 0) + 1;
 		window.__currentScriptSrc = document.currentScript && document.currentScript.src;
@@ -28,7 +34,10 @@ const modTest = (name: string, js: string) =>
 				const path = (req.url || "/").split("?")[0];
 				if (path === "/" || path === "/script.js") return;
 				if (FILES[path]) {
-					res.writeHead(200, { "Content-Type": "application/javascript" });
+					res.writeHead(200, {
+						"Content-Type": path.endsWith(".json") ? "application/json" : "application/javascript",
+						"Access-Control-Allow-Origin": "*",
+					});
 					res.end(FILES[path]);
 					return;
 				}
@@ -140,6 +149,72 @@ export default [
 			try { m = await import("bare-spec"); } catch (e) { err = e; }
 			assert(!err, "a bare specifier from an import map must resolve: " + (err && err.message));
 			assertEqual(m && m.v, "modvalue", "import map resolution");
+		`
+	),
+	modTest(
+		// O navegador identifica um módulo pelo endereço dele. O mesmo arquivo pedido pela página e
+		// por um módulo de outra origem tem de ser um só.
+		"modules-uma-copia-so",
+		`
+			const deFora = "http://127.0.0.1:" + location.port;
+			const pela = await import(deFora + "/usa-contador.js");
+			const direto = await import(deFora + "/contador.js");
+			assertEqual(pela.n, 1, "the module ran");
+			assertEqual(direto.n, 1, "and the same module asked for from the page did not run again");
+		`
+	),
+	modTest(
+		"modules-importmap-pastas-e-escopos",
+		`
+			const im = document.createElement("script");
+			im.type = "importmap";
+			im.textContent = JSON.stringify({
+				imports: { "nome-do-mapa": "/mod.js", "node:algo": "./mod.js", "lib/": "/pasta/" },
+				scopes: { "/pasta/": { "so-no-escopo": "/mod.js" } },
+			});
+			document.head.appendChild(im);
+			const a = await import("lib/a.js");
+			assertEqual(a.v, "modvalue", "a folder key, and a bare name re-exported");
+			assertEqual(a.url, location.origin + "/pasta/a.js", "import.meta.url of a module found by a folder key");
+			assertEqual((await import("node:algo")).v, "modvalue", "a name with a colon");
+			assertEqual((await import("/pasta/escopo.js")).v, "modvalue", "a scope by path prefix");
+			const r = await import("/resolve.js");
+			assertEqual(r.daqui, location.origin + "/mod.js", "import.meta.resolve of a relative address");
+			assertEqual(r.doMapa, location.origin + "/mod.js", "import.meta.resolve of a mapped name");
+			let erro;
+			try { await import("nao-existe-no-mapa"); } catch (e) { erro = e; }
+			assert(erro instanceof TypeError, "an unmapped name rejects with a TypeError");
+		`
+	),
+	modTest(
+		"modules-import-com-atributos",
+		`
+			const m = await import("/dados.json", { with: { type: "json" } });
+			assertEqual(m.default.a, 1, "a JSON module");
+			assertEqual((await import(new URL("/mod.js", location.href))).v, "modvalue", "a URL object as specifier");
+			let erro;
+			const p = import({ toString() { throw new RangeError("x"); } });
+			assert(p instanceof Promise, "a specifier that throws rejects, and does not throw");
+			try { await p; } catch (e) { erro = e; }
+			assert(erro instanceof RangeError, "with the error of the site");
+		`
+	),
+	modTest(
+		// O login do LinkedIn: a política confia no nonce, e o que o script com nonce importa herda.
+		"modules-import-com-strict-dynamic",
+		`
+			const meta = document.createElement("meta");
+			meta.httpEquiv = "Content-Security-Policy";
+			meta.content = "script-src-elem 'nonce-abc' 'strict-dynamic'";
+			document.head.appendChild(meta);
+			window.__sd = null;
+			const s = document.createElement("script");
+			s.type = "module";
+			s.nonce = "abc";
+			s.textContent = 'import("/mod.js").then((m) => { window.__sd = m.v; }, (e) => { window.__sd = "" + e; });';
+			document.head.appendChild(s);
+			for (let i = 0; i < 60 && window.__sd === null; i++) await new Promise((r) => setTimeout(r, 50));
+			assertEqual(window.__sd, "modvalue", "import() from a nonced script under strict-dynamic");
 		`
 	),
 	modTest(

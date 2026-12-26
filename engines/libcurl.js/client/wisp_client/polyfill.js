@@ -77,15 +77,18 @@ class WispWebSocket extends EventTarget {
       let msg_event = new MessageEvent("message", {data: data});
       this.onmessage(msg_event);
       this.dispatchEvent(msg_event);
+      acordar_o_curl();
     });
     this.stream.addEventListener("close", (event) => {
       let close_event = new CloseEvent("close", {code: event.code});
       this.onclose(close_event);
       this.dispatchEvent(close_event);
+      acordar_o_curl();
     })
     let open_event = new Event("open");
     this.onopen(open_event);
     this.dispatchEvent(open_event);
+    acordar_o_curl();
   }
 
   send(data) {

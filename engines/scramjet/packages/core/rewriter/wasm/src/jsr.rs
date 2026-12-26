@@ -4,7 +4,7 @@ use js::{
 	RewriteResult, Rewriter,
 	cfg::{Config, Flags, UrlRewriter},
 };
-use js_sys::{Function, Object, Uint8Array, encode_uri_component};
+use js_sys::{Function, Object, Uint8Array};
 use oxc::allocator::StringBuilder;
 use wasm_bindgen::{JsCast, JsValue, prelude::wasm_bindgen};
 use web_sys::Url;
@@ -52,6 +52,17 @@ extern "C" {
 
 pub struct WasmUrlRewriter(Function);
 
+/// As barras do caminho voltam a ser barras, como em `comBarras` de `shared/rewriters/url.ts`.
+fn com_barras(codificado: &str) -> String {
+	if !codificado.starts_with("http%3A%2F%2F") && !codificado.starts_with("https%3A%2F%2F") {
+		return codificado.to_string();
+	}
+	let fim = codificado.find("%3F").unwrap_or(codificado.len());
+	let mut saida = codificado[..fim].replace("%2F", "/");
+	saida.push_str(&codificado[fim..]);
+	saida
+}
+
 impl UrlRewriter for WasmUrlRewriter {
 	fn rewrite(
 		&self,
@@ -73,11 +84,11 @@ impl UrlRewriter for WasmUrlRewriter {
 			.ok_or_else(|| RewriterError::not_str("url rewriter output"))?;
 
 		if module {
-			// TODO: keep this in sync with QP.isModule or find a way to make this use the real rewriteUrl function
-			let origin = Url::new(&flags.base).map_err(RewriterError::from)?.origin();
-			let encoded_origin: String = encode_uri_component(&origin).into();
-			rewritten.push_str("?%24module=module&%24io=");
-			rewritten.push_str(&encoded_origin);
+			// O navegador identifica um módulo pelo endereço: o de um `import` estático tem de sair
+			// byte a byte igual ao de `rewriteUrl` com `isModule` (`shared/rewriters/url.ts`), ou a
+			// página roda duas cópias do mesmo módulo.
+			rewritten = com_barras(&rewritten);
+			rewritten.push_str("?%24module=module");
 		}
 
 		builder.push_str(&rewritten);

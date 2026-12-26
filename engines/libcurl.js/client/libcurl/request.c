@@ -65,6 +65,11 @@ CURL* create_request(const char* url, int request_id, DataCallback data_callback
 
   curl_easy_setopt(http_handle, CURLOPT_BUFFERSIZE, 512*1024);
 
+  //vssh fork: sem o SIGALRM. O resolvedor do emscripten responde na hora, e o alarme que o curl arma em
+  //volta dele dispara no pedido errado: um host cuja conexão demora derrubava os outros pedidos em voo
+  //com "remaining timeout of N too small to resolve via SIGALRM method".
+  curl_easy_setopt(http_handle, CURLOPT_NOSIGNAL, 1L);
+
   //emscripten doesn't support tcp nodelay anyways
   curl_easy_setopt(http_handle, CURLOPT_TCP_NODELAY, 0L);
 

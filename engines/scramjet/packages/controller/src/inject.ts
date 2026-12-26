@@ -47,7 +47,11 @@ class RemoteTransport implements ProxyTransport {
 	}
 
 	private rpc: RpcHelper<ControllerToTransport, TransportToController>;
-	constructor(public port: MessagePort) {
+	public port: MessagePort | null = null;
+	private fila: [any, Transferable[] | undefined][] = [];
+
+	/** A porta de um worker chega na primeira mensagem dele; o que sai antes disso fica na fila. */
+	constructor(port?: MessagePort) {
 		this.rpc = new RpcHelper<ControllerToTransport, TransportToController>(
 			{
 				ready: async () => {
@@ -56,9 +60,17 @@ class RemoteTransport implements ProxyTransport {
 			},
 			"transport",
 			(data, transfer) => {
-				postMessage(port, data, transfer);
+				if (this.port) postMessage(this.port, data, transfer);
+				else this.fila.push([data, transfer]);
 			}
 		);
+		if (port) this.conectar(port);
+	}
+
+	conectar(port: MessagePort) {
+		this.port = port;
+		for (const [data, transfer] of this.fila) postMessage(port, data, transfer);
+		this.fila = [];
 		port.onmessageerror = (ev) => {
 			console.error("onmessageerror (this should never happen!)", ev);
 		};
@@ -67,6 +79,15 @@ class RemoteTransport implements ProxyTransport {
 		};
 		port.start();
 	}
+
+	/** Uma porta a mais para o mesmo transporte, que vai a um worker criado por este contexto. */
+	novaPorta(): MessagePort {
+		const canal = new MessageChannel();
+		void this.rpc.call("abrirPorta", canal.port2, [canal.port2]);
+
+		return canal.port1;
+	}
+
 	connect(
 		url: URL,
 		protocols: string[],
@@ -81,7 +102,6 @@ class RemoteTransport implements ProxyTransport {
 	] {
 		const channel = new MessageChannel();
 		const port = channel.port1;
-		console.warn("connecting");
 		this.rpc
 			.call(
 				"connect",
@@ -94,7 +114,6 @@ class RemoteTransport implements ProxyTransport {
 				[channel.port2]
 			)
 			.then((response) => {
-				console.log(response);
 				if (response.result === "success") {
 					onopen(response.protocol, response.extensions);
 				} else {
@@ -125,10 +144,11 @@ class RemoteTransport implements ProxyTransport {
 					data instanceof ArrayBuffer ? [data] : []
 				);
 			},
-			(code) => {
+			(code, reason) => {
 				postMessage(port, {
 					type: "close",
-					code: code,
+					code,
+					reason,
 				});
 			},
 		];
@@ -163,7 +183,8 @@ class RemoteTransport implements ProxyTransport {
 	}
 }
 
-const sw = navigator.serviceWorker.controller;
+// Um worker não tem `navigator.serviceWorker`.
+const sw = navigator.serviceWorker?.controller;
 
 type Init = {
 	config: Config;
@@ -196,18 +217,65 @@ export function load(init: Init) {
 	if (!("WASM" in self)) {
 		throw new Error("WASM not found in global scope!");
 	}
-	// vssh fork: o wasm chega em base64 a cada documento reescrito; o decodificador nativo
-	// (`Uint8Array.fromBase64`) evita um callback por caractere, e o `atob` fica para o navegador
-	// que não o tem.
+	setWasm(wasmDoGlobal());
+
+	new ExecutionContextWrapper(globalThis, init);
+}
+
+/** O cliente de um worker. O dono dele manda a porta do transporte logo depois de criá-lo. */
+export function loadWorker(init: {
+	sjconfig: ScramjetConfig;
+	prefix: URL;
+	codecEncode: (input: string) => string;
+	codecDecode: (input: string) => string;
+}) {
+	setWasm(wasmDoGlobal());
+	const transport = new RemoteTransport();
+	esperarTransporte(transport);
+
+	new ScramjetClient(globalThis, {
+		context: {
+			config: init.sjconfig,
+			prefix: init.prefix,
+			interface: {
+				codecEncode: init.codecEncode,
+				codecDecode: init.codecDecode,
+			},
+		} as ScramjetContext,
+		transport,
+		portaDoTransporte: () => transport.novaPorta(),
+	} as any).hook();
+}
+
+// O ouvinte entra antes de o código do site rodar, e por isso é o primeiro da fila: a mensagem com
+// a porta morre aqui. Num SharedWorker cada página que se liga manda a dela, e a primeira basta.
+function esperarTransporte(transport: RemoteTransport) {
+	const tirar = (ev: MessageEvent) => {
+		const porta = ev.data?.$scramjet$transporte;
+		if (!(porta instanceof MessagePort)) return;
+		ev.stopImmediatePropagation();
+		if (transport.port) porta.close();
+		else transport.conectar(porta);
+	};
+	if ("SharedWorkerGlobalScope" in globalThis)
+		addEventListener("connect", (ev) => {
+			(ev as MessageEvent).ports[0]?.addEventListener("message", tirar);
+		});
+	else addEventListener("message", tirar);
+}
+
+// vssh fork: o wasm chega em base64 a cada documento reescrito; o decodificador nativo
+// (`Uint8Array.fromBase64`) evita um callback por caractere, e o `atob` fica para o navegador
+// que não o tem.
+function wasmDoGlobal(): Uint8Array {
 	const fromBase64 = (Uint8Array as any).fromBase64;
 	const wasm: Uint8Array =
 		typeof fromBase64 === "function"
 			? fromBase64.call(Uint8Array, self.WASM)
 			: Uint8Array.from(atob(self.WASM), (c) => c.charCodeAt(0));
 	delete (self as any).WASM;
-	setWasm(wasm);
 
-	new ExecutionContextWrapper(globalThis, init);
+	return wasm;
 }
 
 function createFrameId() {
@@ -243,6 +311,8 @@ function instalarOuvinteDeCookie() {
 		) {
 			return;
 		}
+		// O recado é do motor. A página que ouve o próprio service worker (o Telegram Web) não o vê.
+		event.stopImmediatePropagation();
 
 		const payload = event.data.$controller$setCookie as {
 			cookies?: SerializedCookieSyncEntry[];
@@ -394,6 +464,7 @@ class ExecutionContextWrapper {
 			sendSetCookie: async (cookies, options) => {
 				await this.transport.sendSetCookie(cookies, options);
 			},
+			portaDoTransporte: () => this.transport.novaPorta(),
 			shouldBlockMessageEvent: () => {
 				return false;
 			},

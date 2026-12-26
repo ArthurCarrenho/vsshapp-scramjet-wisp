@@ -587,6 +587,46 @@ mod tests {
 		String::from_utf8(out.js.to_vec()).expect("saída é utf-8")
 	}
 
+	/// O `import()` do site fica no script dele, e só o endereço passa pelo cliente: é do script que
+	/// o navegador tira o nonce de um documento com `strict-dynamic`, e as opções do `with`.
+	#[test]
+	fn import_dinamico_continua_nativo() {
+		for (js, esperado) in [
+			("import('a.js')", r#"import($import("https://example.com/",'a.js'))"#),
+			(
+				"import(x, { with: { type: 'json' } })",
+				r#"import($import("https://example.com/",x), { with: { type: 'json' } })"#,
+			),
+			(
+				"import(location)",
+				r#"import($import("https://example.com/",$wrap(location)))"#,
+			),
+			("import /* c */ ((a, b))", r#"import /* c */ ($import("https://example.com/",(a, b)))"#),
+		] {
+			assert_eq!(reescrever_modulo(js), esperado, "`{js}`");
+		}
+	}
+
+	/// Um nome do import map sai como o site o escreveu, no `import` e no `export ... from`.
+	#[test]
+	fn nome_do_import_map_sai_intacto() {
+		for js in [
+			"import a from 'react'",
+			"import a from 'node:fs'",
+			"export * from 'react'",
+			"export { a } from 'react/jsx-runtime'",
+		] {
+			assert_eq!(reescrever_modulo(js), js);
+		}
+		for js in [
+			"import a from './a.js'",
+			"export * from '/a.js'",
+			"export { a } from 'https://cdn.example/a.js'",
+		] {
+			assert_ne!(reescrever_modulo(js), js, "`{js}` é um endereço");
+		}
+	}
+
 	/// O corpo de uma declaração exportada é código comum e passa pelo visitor como qualquer outro.
 	/// Dentro do quadro do motor, `top` sem `$wrap` é a janela do shell, na origem do portal: um
 	/// `export function` que o lesse alcançaria o ambiente. Cada caso traz o marcador que a mesma

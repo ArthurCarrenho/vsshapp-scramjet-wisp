@@ -454,7 +454,7 @@ export default class LibcurlClient implements ProxyTransport {
     socket.binaryType = "arraybuffer";
 
     socket.onopen = (event: Event) => {
-      onopen("", "");
+      onopen(socket.protocol, "");
     };
     socket.onclose = (event: CloseEvent) => {
       onclose(event.code, event.reason);
