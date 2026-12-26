@@ -108,7 +108,8 @@ export default function (client: ScramjetClient, self: Self) {
 
 			const realwin = ctx.call();
 
-			if (!realwin) return ctx.return(realwin);
+			// O shell devolve uma alça, e não uma janela, para o destino que não roda no motor.
+			if (!realwin || realwin.window !== realwin) return ctx.return(realwin);
 
 			if (!(SCRAMJETCLIENT in realwin)) {
 				// i don't believe it's possible for a just-opened window to already have scramjet loaded but just in case

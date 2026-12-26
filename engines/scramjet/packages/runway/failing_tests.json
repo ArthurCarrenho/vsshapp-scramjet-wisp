@@ -10,7 +10,6 @@
 		"longtail-api-svgdocument-embed-blob",
 		"longtail-api-svgdocument-object-blob",
 		"longtail-api-typed-om-custom-property-readback",
-		"referer-document-referrer-is-not-current-location",
 		"unsafeprops-frozen-strict-assign",
 		"unsafeprops-super",
 		"wpt-fetch-metadata-generated-audioworklet-https-sub-html",
