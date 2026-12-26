@@ -62,6 +62,7 @@ export const {
 	rewriteUrl,
 	rewriteWorkers,
 	setWasm,
+	soOFragmento,
 	temHooksDeHtml,
 	unrewriteBlob,
 	unrewriteCss,
