@@ -1,5 +1,5 @@
 import { ScramjetClient } from "@client/index";
-import { Reflect_ownKeys, String_startsWith } from "@/shared/snapshot";
+import { Object_defineProperty, Object_getOwnPropertyDescriptor, Reflect_ownKeys, String_startsWith } from "@/shared/snapshot";
 
 const Symbol_keyFor = Symbol.keyFor;
 
@@ -87,6 +87,12 @@ export default function (client: ScramjetClient, self: Self) {
 			ctx.return(todos);
 		},
 	});
+
+	// Um `for (k in window)` não passa por função nenhuma, e só pula o que não é enumerável.
+	for (const nome of ["$scramjet", "$scramjetController"]) {
+		const atual = Object_getOwnPropertyDescriptor(self, nome);
+		if (atual?.configurable) Object_defineProperty(self, nome, { enumerable: false });
+	}
 
 	if (!ocultaNoError) return;
 
