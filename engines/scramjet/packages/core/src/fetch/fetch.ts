@@ -280,9 +280,10 @@ async function handleBlobOrDataUrlFetch(
 	request: ScramjetFetchRequest,
 	parsed: ScramjetFetchParsed
 ): Promise<ScramjetFetchResponse> {
-	let dataUrl = request.rawUrl.pathname.substring(
-		handler.context.prefix.pathname.length
-	);
+	let dataUrl =
+		parsed.url.protocol === "data:"
+			? parsed.url.href
+			: request.rawUrl.pathname.substring(handler.context.prefix.pathname.length);
 	let response: BareResponse;
 
 	if (dataUrl.startsWith("blob:")) {
