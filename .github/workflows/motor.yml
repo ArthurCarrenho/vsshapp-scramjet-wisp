@@ -320,6 +320,23 @@ jobs:
           fi
           echo "ok: o patch do wsproxy está aplicado em todos os bundles."
 
+      # O emscripten 3.1.6 dá a cada nome um IPv4 de mentira e monta o quarto octeto com
+      # `id & 0xff00`, que não cabe em 8 bits: o 257º nome da sessão recebe o endereço do 1º, e o
+      # pedido vai para o servidor dele. O fragment `fix_fake_dns.js` troca a conta.
+      - name: O patch dos endereços de mentira pegou?
+        run: |
+          set -euo pipefail
+          ruim=0
+          for f in engines/libcurl.js/client/out/*.js engines/libcurl.js/client/out/*.mjs; do
+            [ -f "$f" ] || continue
+            if ! grep -qF '"240.29." + (id & 255) + "." + (id >> 8 & 255)' "$f"; then
+              echo "::error::$(basename "$f"): o REPLACE de fragments/fix_fake_dns.js não foi aplicado." >&2
+              ruim=1
+            fi
+          done
+          [ "$ruim" = 0 ] || exit 1
+          echo "ok: cada nome tem um endereço próprio em todos os bundles."
+
       # ⚠ **Avisa, não reprova, e o motivo é concreto:** `client/tools/generate_cert.sh` baixa o CA
       # bundle de `curl.se/ca/cacert.pem` SEMPRE ATUALIZADO, e ele vai dentro do `.wasm`. Fixá-lo
       # compraria reprodutibilidade byte a byte ao preço de uma trust store envelhecendo — troca
