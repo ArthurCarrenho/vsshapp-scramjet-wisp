@@ -13,11 +13,13 @@ export function rewriteWorkers(
 	meta: URLMeta,
 	isModule: boolean
 ) {
+	// O código do site também entra por um `importScripts`, depois de o motor pôr o dele no lugar.
+	// Pelo do motor, o `data:` iria ao service worker e voltaria reescrito uma segunda vez.
 	const script = (script: string) => {
 		if (isModule) {
 			return `import "${script}"\n`;
 		}
-		return `importScripts("${script}");\n`;
+		return `importar("${script}");\n`;
 	};
 	const b64 = (script: string) =>
 		`data:text/javascript;charset=utf-8;base64,${base64Encode(script)}`;
@@ -41,8 +43,8 @@ export function rewriteWorkers(
 		// TODO: check if there's already a sourceURL/sourcemap before appending another?
 		rewritten += `//# sourceURL=${url}`;
 		str += script(b64(rewritten as string));
-	} else {
-		str += rewritten;
+		rewritten = "";
 	}
-	return str;
+
+	return (isModule ? str : `((importar) => {\n${str}})(importScripts);\n`) + rewritten;
 }
