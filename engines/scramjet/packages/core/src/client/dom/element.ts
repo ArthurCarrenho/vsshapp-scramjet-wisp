@@ -1429,6 +1429,21 @@ export default function (client: ScramjetClient, self: typeof window) {
 		},
 	});
 
+	// Nenhum pedido sai do `cite`, e o atributo fica como o site o escreveu. Só a propriedade resolve o
+	// endereço.
+	client.Trap(["HTMLQuoteElement.prototype.cite", "HTMLModElement.prototype.cite"], {
+		get(ctx) {
+			const resolvido = ctx.get() as string;
+			const cru = client.natives.call("Element.prototype.getAttribute", ctx.this, "cite") as string | null;
+			if (!cru) return resolvido;
+			try {
+				return new _URL(cru, client.meta.base).href;
+			} catch {
+				return cru;
+			}
+		},
+	});
+
 	client.Proxy("Audio", {
 		construct(ctx) {
 			if (ctx.args[0] === undefined) return;

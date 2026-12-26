@@ -12,6 +12,9 @@ export default [
 			const audio = new Audio("/x.mp3");
 			assertEqual(audio.outerHTML, '<audio preload="auto" src="/x.mp3"></audio>', "new Audio() keeps the written src");
 			assertEqual(audio.src, location.origin + "/x.mp3", "the resolved src");
+			const cita = document.createElement("blockquote");
+			cita.setAttribute("cite", "/c");
+			assertEqual(cita.cite, location.origin + "/c", "cite resolves against the page");
 			const capa = new MediaMetadata({ artwork: [{ src: "/i.png" }] });
 			assertEqual(capa.artwork[0].src, location.origin + "/i.png", "artwork resolves against the page");
 			const quadro = document.createElement("iframe");
