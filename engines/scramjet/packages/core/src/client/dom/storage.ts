@@ -48,65 +48,80 @@ export default function (client: ScramjetClient, self: Self) {
 	const base = client.config.globals.wrappropertybase;
 	const doSite = (prop: string) => (prop.startsWith(base) ? prop.slice(base.length) : prop);
 
+	const ler = (area: Storage, chave: string): string | null =>
+		client.natives.call("Storage.prototype.getItem", area, chave);
+	const gravar = (area: Storage, chave: string, valor: any) =>
+		client.natives.call("Storage.prototype.setItem", area, chave, valor);
+	const apagar = (area: Storage, chave: string) =>
+		client.natives.call("Storage.prototype.removeItem", area, chave);
+
+	// Os métodos moram no `Storage.prototype`, como no Chrome: a página os lê de lá, os chama com
+	// `call` sobre o `localStorage` e troca um deles para vigiar o que se grava. A chamada sem os
+	// argumentos que o navegador exige vai a ele como veio, e o TypeError é o dele.
+	const { areas } = client.box;
+	const metodos: Record<string, [number, (area: Storage, p: string, args: any[]) => unknown]> = {
+		getItem: [1, (area, p, args) => ler(area, p + args[0])],
+		setItem: [2, (area, p, args) => gravar(area, p + args[0], args[1])],
+		removeItem: [1, (area, p, args) => apagar(area, p + args[0])],
+		clear: [
+			0,
+			(area, p) => {
+				for (const k of chavesDe(area, p)) apagar(area, k);
+			},
+		],
+		key: [
+			1,
+			(area, p, args) => {
+				const k = chavesDe(area, p)[args[0] >>> 0];
+
+				return k === undefined ? null : k.substring(p.length);
+			},
+		],
+	};
+	for (const nome of Object_keys(metodos)) {
+		const [exigidos, faz] = metodos[nome];
+		client.Proxy(`Storage.prototype.${nome}`, {
+			apply(ctx) {
+				const area = areas.get(ctx.this);
+				if (!area) return;
+				ctx.return(
+					ctx.args.length < exigidos
+						? ctx.fn.apply(area.nativo, ctx.args)
+						: faz(area.nativo, area.particao(), ctx.args)
+				);
+			},
+		});
+	}
+	client.Trap("Storage.prototype.length", {
+		get(ctx) {
+			const area = areas.get(ctx.this);
+
+			return area ? chavesDe(area.nativo, area.particao()).length : ctx.get();
+		},
+	});
+
 	const handler: ProxyHandler<Storage> = {
-		get(target, nome) {
+		get(target, nome, receptor) {
 			if (typeof nome === "symbol") return Reflect_get(target, nome);
 			const prop = doSite(nome);
-			const p = particao();
-			switch (prop) {
-				// Sem os argumentos que o navegador exige, a chamada vai a ele como veio, e o
-				// TypeError é o dele.
-				case "getItem":
-					return (...a: any[]) =>
-						a.length ? target.getItem(p + a[0]) : (target.getItem as any)();
+			if (doPrototipo(target, prop)) return Reflect_get(Reflect_getPrototypeOf(target)!, prop, receptor);
+			// Uma chave que não existe lida como propriedade é `undefined`; `null` é a resposta do
+			// `getItem`.
+			const valor = ler(target, particao() + prop);
 
-				case "setItem":
-					return (...a: any[]) =>
-						a.length > 1
-							? target.setItem(p + a[0], a[1])
-							: (target.setItem as any)(...a);
-
-				case "removeItem":
-					return (...a: any[]) =>
-						a.length ? target.removeItem(p + a[0]) : (target.removeItem as any)();
-
-				case "clear":
-					return () => {
-						for (const k of chavesDe(target, p)) target.removeItem(k);
-					};
-
-				case "key":
-					return (...a: any[]) => {
-						if (!a.length) return (target.key as any)();
-						const k = chavesDe(target, p)[a[0] >>> 0];
-
-						return k === undefined ? null : k.substring(p.length);
-					};
-
-				case "length":
-					return chavesDe(target, p).length;
-
-				default: {
-					if (doPrototipo(target, prop)) return Reflect_get(target, prop);
-					// Uma chave que não existe lida como propriedade é `undefined`; `null` é a
-					// resposta do `getItem`.
-					const valor = target.getItem(p + prop);
-
-					return valor === null ? undefined : valor;
-				}
-			}
+			return valor === null ? undefined : valor;
 		},
 
 		set(target, prop, value) {
 			if (typeof prop === "symbol") return Reflect_set(target, prop, value);
-			target.setItem(particao() + doSite(prop), value);
+			gravar(target, particao() + doSite(prop), value);
 
 			return true;
 		},
 
 		deleteProperty(target, prop) {
 			if (typeof prop === "symbol") return Reflect.deleteProperty(target, prop);
-			target.removeItem(particao() + prop);
+			apagar(target, particao() + prop);
 
 			return true;
 		},
@@ -114,7 +129,7 @@ export default function (client: ScramjetClient, self: Self) {
 		has(target, prop) {
 			if (typeof prop === "symbol") return Reflect_has(target, prop);
 
-			return target.getItem(particao() + doSite(prop)) !== null || doPrototipo(target, doSite(prop));
+			return ler(target, particao() + doSite(prop)) !== null || doPrototipo(target, doSite(prop));
 		},
 
 		ownKeys(target) {
@@ -127,7 +142,7 @@ export default function (client: ScramjetClient, self: Self) {
 
 		getOwnPropertyDescriptor(target, property) {
 			if (typeof property === "symbol") return undefined;
-			const valor = target.getItem(particao() + property);
+			const valor = ler(target, particao() + property);
 			if (valor === null) return undefined;
 
 			return { value: valor, enumerable: true, configurable: true, writable: true };
@@ -135,7 +150,7 @@ export default function (client: ScramjetClient, self: Self) {
 
 		defineProperty(target, property, attributes) {
 			if (typeof property === "symbol") return false;
-			target.setItem(particao() + property, String(attributes.value));
+			gravar(target, particao() + property, String(attributes.value));
 
 			return true;
 		},
@@ -143,6 +158,8 @@ export default function (client: ScramjetClient, self: Self) {
 
 	const localStorageProxy = new _ProxyNativo(self.localStorage, handler);
 	const sessionStorageProxy = new _ProxyNativo(self.sessionStorage, handler);
+	areas.set(localStorageProxy, { nativo: self.localStorage, particao });
+	areas.set(sessionStorageProxy, { nativo: self.sessionStorage, particao });
 
 	// vssh fork: os dois continuam acessores do global, como no Chrome, e o getter de cada um se
 	// apresenta como o nativo (ver `RawTrap`). Uma propriedade de dado no lugar deles aparece em

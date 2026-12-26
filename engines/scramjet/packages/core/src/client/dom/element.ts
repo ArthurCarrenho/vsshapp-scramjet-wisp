@@ -214,6 +214,11 @@ export default function (client: ScramjetClient, self: typeof window) {
 	// do motor.
 	const propriedadeDe: Record<string, string> = { formaction: "formAction", imagesrcset: "imageSrcset" };
 
+	// Os métodos do motor, e nunca os que a página pôs no elemento. O navegador grava o `src` sem chamar
+	// o `setAttribute`, e um gerente de cookies troca os dois no mesmo `<script>`, um chamando o outro.
+	let lerAtributo: Element["getAttribute"];
+	let gravarAtributo: Element["setAttribute"];
+
 	for (const attr of attrs) {
 		for (const element of attrObject[attr]) {
 			if (!element) continue;
@@ -231,7 +236,7 @@ export default function (client: ScramjetClient, self: typeof window) {
 					// O `<base>` guarda o endereço do site no atributo, e o navegador o resolveria
 					// contra o endereço do motor.
 					if (attr === "href" && element === self.HTMLBaseElement) {
-						const cru = this.getAttribute("href");
+						const cru = lerAtributo.call(this, "href");
 						if (cru === null) return "";
 						try {
 							return new _URL(cru, client.url).href;
@@ -244,7 +249,7 @@ export default function (client: ScramjetClient, self: typeof window) {
 						// O código de um `javascript:` está reescrito no atributo, e o do site, no guardado.
 						if (typeof endereco === "string" && endereco.startsWith("javascript:")) {
 							try {
-								return new _URL(this.getAttribute(attr)).href;
+								return new _URL(lerAtributo.call(this, attr)).href;
 							} catch {}
 						}
 
@@ -254,13 +259,13 @@ export default function (client: ScramjetClient, self: typeof window) {
 					// O do `srcdoc` leva os scripts do motor.
 					// O `srcset` se lê como foi escrito, sem resolver os endereços.
 					if (["content", "allow", "integrity", "srcdoc", "srcset", "imagesrcset"].includes(attr)) {
-						return this.getAttribute(attr) ?? "";
+						return lerAtributo.call(this, attr) ?? "";
 					}
 
 					return descriptor.get.call(this);
 				},
 				set(value: any) {
-					return this.setAttribute(attr, value);
+					gravarAtributo.call(this, attr, value);
 				},
 			};
 			// vssh fork: o getter e o setter se apresentam como os nativos que eles substituem: o
@@ -541,6 +546,7 @@ export default function (client: ScramjetClient, self: typeof window) {
 			}
 		},
 	});
+	({ getAttribute: lerAtributo, setAttribute: gravarAtributo } = self.Element.prototype);
 
 	client.Proxy(["Element.prototype.setAttributeNode", "Element.prototype.setAttributeNodeNS"], {
 		apply(ctx) {

@@ -30,6 +30,8 @@ export class SingletonBox {
 	unproxy = new WeakMap<any, any>();
 	/** O protótipo que o motor põe nos objetos sem um, de cada realm (ver `shared/sem-prototipo.ts`). */
 	nulos = new WeakSet<object>();
+	/** O `Storage` por trás do que cada realm entrega à página, e a partição dele (ver `dom/storage.ts`). */
+	areas = new WeakMap<object, { nativo: Storage; particao: () => string }>();
 
 	ctors: Record<string, Function[]> = {};
 

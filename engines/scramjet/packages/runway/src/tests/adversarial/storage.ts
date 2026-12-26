@@ -27,6 +27,26 @@ const storageTest = (name: string, prefix: string, body: string) =>
 	});
 
 export default [
+	basicTest({
+		name: "storage-methods-through-the-prototype",
+		js: `
+			const S = Storage.prototype, L = localStorage;
+			S.setItem.call(L, "a1", "x");
+			assertEqual(L.a1 + S.getItem.call(L, "a1"), "xx", "setItem and getItem with call()");
+			assert(L.getItem === S.getItem && !L.hasOwnProperty("getItem"), "the methods live in the prototype");
+			assertEqual(Object.getOwnPropertyDescriptor(S, "length").get.call(L), L.length, "length");
+			const nativo = S.setItem, visto = [];
+			S.setItem = function (k, v) { visto.push(k + "=" + v); return nativo.apply(this, arguments); };
+			L.setItem("p1", "q");
+			S.setItem = nativo;
+			assertEqual(visto.join(), "p1=q", "a page's own setItem sees the write");
+			assertEqual(L.p1, "q", "and the write happens");
+			S.removeItem.call(L, "a1");
+			assertEqual(L.getItem("a1"), null, "removeItem with call()");
+			S.clear.call(L);
+			assertEqual(L.length, 0, "clear with call()");
+		`,
+	}),
 	storageTest(
 		"storage-getitem-setitem",
 		"sg:",
