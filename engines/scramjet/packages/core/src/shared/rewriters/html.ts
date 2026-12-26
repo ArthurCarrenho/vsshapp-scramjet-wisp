@@ -820,7 +820,10 @@ function traverseParsedHtml(
 	meta: URLMeta
 ) {
 	if (node.name === "base" && node.attribs.href !== undefined) {
-		meta.base = new _URL(node.attribs.href, meta.origin);
+		// Um `<base>` que não se interpreta não muda a base, como no navegador.
+		try {
+			meta.base = new _URL(node.attribs.href, meta.origin);
+		} catch {}
 	}
 	if (
 		node.name === "meta" &&

@@ -3,6 +3,7 @@ import { rewriteHtml, rewriteSrcset } from "@rewriters/html";
 import { rewriteUrl, unrewriteBlob, URLMeta } from "@rewriters/url";
 import { ScramjetContext } from "@/shared";
 import { _URL } from "./snapshot";
+import { sandboxNativo } from "@/shared/caixa";
 import { politicaDoMeta } from "@/fetch/headers";
 import { allowNativo } from "@/shared/permissoes";
 import { rewriteJs } from "@rewriters/js";
@@ -86,10 +87,7 @@ export const htmlRules: {
 		src: ["iframe"],
 	},
 	{
-		// is this a good idea?
-		fn: (_value, _context, _meta) => {
-			return null;
-		},
+		fn: (value) => sandboxNativo(value),
 		sandbox: ["iframe"],
 	},
 	{

@@ -245,4 +245,71 @@ export default [
 			w.close();
 		`,
 	}),
+	basicTest({
+		name: "frames-sandbox-without-same-origin-is-opaque",
+		js: `
+			const frame = document.createElement("iframe");
+			frame.sandbox = "allow-scripts";
+			frame.srcdoc = \`<a id=a href="/x">1</a><script>
+				const read = (f) => { try { return String(f()); } catch (e) { return e.name; } };
+				parent.postMessage([origin, read(() => document.cookie), read(() => localStorage.length),
+					read(() => sessionStorage.length), read(() => indexedDB.open("x")), read(() => navigator.serviceWorker),
+					read(() => frameElement), read(() => parent.document.title), a.href, document.baseURI], "*");
+			<\\/script>\`;
+			const message = new Promise((r) => addEventListener("message", r, { once: true }));
+			document.body.append(frame);
+			const { data, origin: from, source } = await message;
+			assertDeepEqual(data, ["null", "SecurityError", "SecurityError", "SecurityError", "SecurityError",
+				"SecurityError", "null", "SecurityError", location.origin + "/x", document.baseURI], "inside the frame");
+			assertEqual(from, "null", "event.origin");
+			assert(source === frame.contentWindow, "event.source");
+			assertEqual(frame.contentDocument, null, "contentDocument");
+			assertEqual(frame.getAttribute("sandbox"), "allow-scripts", "the attribute is the site's");
+		`,
+	}),
+	basicTest({
+		// A mail client shows a message this way: nothing in it may run.
+		name: "frames-sandbox-without-scripts-runs-none",
+		js: `
+			window.ran = [];
+			const show = async (sandbox) => {
+				const frame = document.createElement("iframe");
+				frame.setAttribute("sandbox", sandbox);
+				frame.srcdoc = \`<b>mail</b><script>top.ran.push(1);parent.postMessage("ran", "*")<\\/script><img src="/none" onerror="top.ran.push(2);parent.postMessage('ran', '*')">\`;
+				document.body.append(frame);
+				await new Promise((r) => (frame.onload = r));
+				return frame;
+			};
+			addEventListener("message", (e) => ran.push(e.data));
+			const readable = await show("allow-same-origin");
+			assertEqual(readable.contentDocument.querySelector("b").textContent, "mail", "the page reads the message");
+			const closed = await show("");
+			assertEqual(closed.contentDocument, null, "an empty sandbox is opaque");
+			await new Promise((r) => setTimeout(r, 300));
+			assertDeepEqual(ran, [], "no script ran");
+		`,
+	}),
+	basicTest({
+		// An ad in a sandbox must not take the page to another site.
+		name: "frames-sandbox-blocks-top-navigation",
+		js: `
+			const before = location.href;
+			const attempt = async (sandbox) => {
+				const frame = document.createElement("iframe");
+				frame.sandbox = sandbox;
+				frame.srcdoc = \`<script>
+					const read = (f) => { try { f(); return "went"; } catch (e) { return e.name; } };
+					parent.postMessage([read(() => { top.location.href = "/gone"; }), read(() => { top.location = "/gone"; }),
+						read(() => top.location.replace("/gone"))], "*");
+				<\\/script>\`;
+				const message = new Promise((r) => addEventListener("message", r, { once: true }));
+				document.body.append(frame);
+				return (await message).data;
+			};
+			const blocked = ["SecurityError", "SecurityError", "SecurityError"];
+			assertDeepEqual(await attempt("allow-scripts"), blocked, "no permission");
+			assertDeepEqual(await attempt("allow-scripts allow-top-navigation-by-user-activation"), blocked, "no gesture");
+			assertEqual(location.href, before, "the page stayed");
+		`,
+	}),
 ];

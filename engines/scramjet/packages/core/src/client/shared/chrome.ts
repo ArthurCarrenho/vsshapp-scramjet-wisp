@@ -3,6 +3,7 @@
 
 import { iswindow } from "@client/entry";
 import { ScramjetClient } from "@client/index";
+import { recusarOpaca } from "@client/opaca";
 
 // type self as any here, most of these are not defined in the types
 export default function (client: ScramjetClient, self: any) {
@@ -37,6 +38,13 @@ export default function (client: ScramjetClient, self: any) {
 	// várias vezes por segundo, e um que a página conseguisse colidiria com o do motor. O
 	// Turnstile confere que o objeto existe; um Chrome sem ele é um navegador que não existe.
 	if (self.ServiceWorkerContainer) {
+		client.Trap("Navigator.prototype.serviceWorker", {
+			get(ctx) {
+				recusarOpaca(client, "Failed to read the 'serviceWorker' property from 'Navigator'", "serviceWorker");
+
+				return ctx.get();
+			},
+		});
 		const nuncaResolve = () => new self.Promise(() => {});
 		const pronto = nuncaResolve();
 		client.Trap("ServiceWorkerContainer.prototype.controller", {

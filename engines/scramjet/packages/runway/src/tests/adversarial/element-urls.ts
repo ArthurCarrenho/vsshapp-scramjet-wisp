@@ -285,4 +285,111 @@ export default [
 			assertEqual(use.href.baseVal, "/sprite.svg#i", "SVGAnimatedString.baseVal");
 		`,
 	}),
+	basicTest({
+		name: "elurls-srcset-property",
+		js: `
+			const img = document.createElement("img");
+			img.srcset = "/a.png 1x, /b.png 2x";
+			assertEqual(img.srcset, "/a.png 1x, /b.png 2x", "the property reads back as written");
+			assertEqual(img.getAttribute("srcset"), "/a.png 1x, /b.png 2x", "the attribute too");
+			assertEqual(img.outerHTML, '<img srcset="/a.png 1x, /b.png 2x">', "outerHTML");
+			const link = document.createElement("link");
+			link.imageSrcset = "/c.png 1x";
+			assertEqual(link.imageSrcset, "/c.png 1x", "link.imageSrcset");
+		`,
+	}),
+	basicTest({
+		name: "elurls-inert-document-base",
+		js: `
+			const doc = new DOMParser().parseFromString(
+				'<base href="https://example.com/dir/"><a href="x">1</a><img src="y.png">', "text/html");
+			assertEqual(doc.baseURI, "https://example.com/dir/", "baseURI");
+			assertEqual(doc.querySelector("a").href, "https://example.com/dir/x", "a.href");
+			assertEqual(doc.querySelector("img").src, "https://example.com/dir/y.png", "img.src");
+			const made = document.implementation.createHTMLDocument("t");
+			made.head.innerHTML = '<base href="https://example.com/other/">';
+			made.body.innerHTML = '<a href="z">1</a>';
+			assertEqual(made.querySelector("a").href, "https://example.com/other/z", "createHTMLDocument");
+			const bad = new DOMParser().parseFromString('<base href="http://["><a href="/k">1</a>', "text/html");
+			assertEqual(bad.querySelector("a").getAttribute("href"), "/k", "an invalid base does not stop the parser");
+		`,
+	}),
+	basicTest({
+		name: "elurls-document-write-with-base",
+		js: `
+			const frame = document.createElement("iframe");
+			document.body.append(frame);
+			const doc = frame.contentDocument;
+			doc.open();
+			doc.write('<base href="https://example.com/dir/"><a href="x">1</a>');
+			doc.close();
+			assertEqual(doc.querySelector("a").href, "https://example.com/dir/x", "the base covers what follows it");
+		`,
+	}),
+	basicTest({
+		name: "elurls-sandboxed-frame-document-is-null",
+		js: `
+			const frame = document.createElement("iframe");
+			frame.sandbox = "allow-scripts";
+			frame.srcdoc = "x";
+			const loaded = new Promise((r) => (frame.onload = r));
+			document.body.append(frame);
+			await loaded;
+			assertEqual(frame.contentDocument, null, "contentDocument");
+			assertEqual(frame.getSVGDocument(), null, "getSVGDocument");
+		`,
+	}),
+	basicTest({
+		name: "elurls-javascript-url-and-handler-text",
+		js: `
+			const a = document.createElement("a");
+			a.href = "javascript:void(window.k=location.href)";
+			assertEqual(a.href, "javascript:void(window.k=location.href)", "a.href");
+			a.setAttribute("onclick", "return top===parent");
+			assertEqual(String(a.onclick), "function onclick(event) {\\nreturn top===parent\\n}", "toString");
+			assertEqual(a.onclick(), true, "the handler runs");
+		`,
+	}),
+	basicTest({
+		name: "elurls-text-of-a-container-with-a-stylesheet",
+		js: `
+			const css = "a{background:url(/z)}";
+			const div = document.createElement("div");
+			div.innerHTML = "1<style>" + css + "</style>";
+			assertEqual(div.textContent, "1" + css, "element textContent");
+			assertEqual(div.getHTML(), div.innerHTML, "getHTML");
+			const root = document.createElement("div").attachShadow({ mode: "open" });
+			root.innerHTML = "<style>" + css + "</style>";
+			assertEqual(root.textContent, css, "shadow root textContent");
+		`,
+	}),
+	basicTest({
+		name: "elurls-blob-response-url",
+		js: `
+			const url = URL.createObjectURL(new Blob(["x"]));
+			assertEqual((await fetch(url)).url, url, "fetch");
+			const xhr = new XMLHttpRequest();
+			xhr.open("GET", url);
+			await new Promise((r) => { xhr.onloadend = r; xhr.send(); });
+			assertEqual(xhr.responseURL, url, "XMLHttpRequest");
+		`,
+	}),
+	basicTest({
+		name: "elurls-cookie-store-attributes-and-change",
+		js: `
+			const seen = [];
+			cookieStore.addEventListener("change", (e) => {
+				if ([...e.changed, ...e.deleted].some((c) => c.name === "lax"))
+					seen.push([e.changed.map((c) => c.name), e.deleted.map((c) => c.name)]);
+			});
+			document.cookie = "lax=1; path=/; max-age=100";
+			const [cookie] = (await cookieStore.getAll()).filter((c) => c.name === "lax");
+			assertEqual(cookie.sameSite, "lax", "sameSite");
+			assertEqual(cookie.secure, false, "secure");
+			assert(cookie.expires > Date.now(), "expires");
+			document.cookie = "lax=; path=/; max-age=0";
+			await new Promise((r) => setTimeout(r, 100));
+			assertDeepEqual(seen, [[["lax"], []], [[], ["lax"]]], "change events");
+		`,
+	}),
 ];

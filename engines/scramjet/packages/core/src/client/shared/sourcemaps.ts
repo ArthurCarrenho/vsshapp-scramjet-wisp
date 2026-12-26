@@ -99,7 +99,7 @@ export function trocasDe(client: ScramjetClient, tag: string): Rewrite[] | undef
 	return (client.box.sourcemaps[tag] = lerMapa(guardado));
 }
 
-const SCRAMTAG = "/*scramtag ";
+export const SCRAMTAG = "/*scramtag ";
 
 function extractTag(fn: string): [string, number, number] | null {
 	// every function rewritten will have a scramtag comment
@@ -130,6 +130,20 @@ function extractTag(fn: string): [string, number, number] | null {
 	return [tag[2], start, +tag[1]];
 }
 
+/**
+ * O tratador que o navegador compila de um atributo (`<a onclick="…">`) não leva a marca que aponta
+ * para o mapa, porque a função em volta do código é do navegador. O texto dele volta ao do site
+ * tirando o embrulho que o reescritor põe em cada nome global.
+ */
+function semEmbrulho(client: ScramjetClient, texto: string): string {
+	const { wrapfn } = client.config.globals;
+	if (!texto.startsWith("function on") || !texto.includes(wrapfn)) return texto;
+
+	return texto.split(`${wrapfn}(`).map((parte, i) =>
+		i === 0 ? parte : parte.replace(/^([\p{ID_Start}$_][\p{ID_Continue}$]*)\)/u, "$1"),
+	).join("");
+}
+
 function doUnrewrite(
 	client: ScramjetClient,
 	ctx: ProxyCtx<"Function.prototype.toString", "apply">
@@ -137,7 +151,7 @@ function doUnrewrite(
 	const stringified: string = ctx.fn.call(ctx.this);
 
 	const extracted = extractTag(stringified);
-	if (!extracted) return ctx.return(stringified);
+	if (!extracted) return ctx.return(semEmbrulho(client, stringified));
 	const [tag, tagOffset, tagStart] = extracted;
 
 	const fnStart = tagStart - tagOffset;

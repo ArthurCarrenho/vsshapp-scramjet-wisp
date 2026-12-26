@@ -1,8 +1,30 @@
 import { ScramjetClient } from "@client/index";
+import { recusarOpaca } from "@client/opaca";
 
 export default function (client: ScramjetClient, self: Self) {
+	const temLoja = typeof (self as any).CookieStore === "function";
+	// O `change` da `cookieStore` sai depois da escrita, numa tarefa, com o que mudou e o que saiu.
+	const avisar = (antes: ReturnType<typeof lista>, depois: ReturnType<typeof lista>) => {
+		const Evento = (self as any).CookieChangeEvent;
+		const loja = (self as any).cookieStore;
+		if (!Evento || !loja) return;
+		const chave = (c: (typeof antes)[number]) => `${c.domain}@${c.path}@${c.name}`;
+		const velhos = new Map(antes.map((c) => [chave(c), c]));
+		const mudou = depois.filter((c) => velhos.get(chave(c)) !== c);
+		const novos = new Set(depois.map(chave));
+		const saiu = antes.filter((c) => !novos.has(chave(c)));
+		if (!mudou.length && !saiu.length) return;
+		const evento = new Evento("change", {
+			changed: mudou.map(item),
+			deleted: saiu.map((c) => ({ ...item(c), value: undefined })),
+		});
+		client.natives.call("setTimeout", self, () => client.natives.call("EventTarget.prototype.dispatchEvent", loja, evento), 0);
+	};
+	const lista = () => client.context.cookieJar.listar(client.urlInterna, true);
 	const gravar = (value: string) => {
+		const antes = temLoja ? lista() : [];
 		client.context.cookieJar.setCookies(value, client.urlInterna);
+		if (temLoja) avisar(antes, lista());
 		client.init.sendSetCookie([
 			{
 				url: client.urlInterna,
@@ -13,9 +35,11 @@ export default function (client: ScramjetClient, self: Self) {
 
 	client.Trap("Document.prototype.cookie", {
 		get() {
+			recusarOpaca(client, "Failed to read the 'cookie' property from 'Document'", "cookie");
 			return client.context.cookieJar.getCookies(client.urlInterna, true);
 		},
 		set(ctx, value: string) {
+			recusarOpaca(client, "Failed to set the 'cookie' property on 'Document'", "cookie");
 			gravar(value);
 		},
 	});
@@ -28,26 +52,16 @@ export default function (client: ScramjetClient, self: Self) {
 	// `document.cookie`. O objeto, o protótipo e o `toString` dos métodos continuam os do
 	// navegador: um Chrome sem `cookieStore` é um Chrome que não existe, e o desafio do
 	// Cloudflare grava cookie por ele.
-	if (typeof (self as any).CookieStore !== "function") return;
+	if (!temLoja) return;
 
-	const lista = (): { name: string; value: string }[] => {
-		const texto = client.context.cookieJar.getCookies(client.urlInterna, true);
-		if (!texto) return [];
-		return texto.split("; ").map((par) => {
-			const i = par.indexOf("=");
-			return i === -1
-				? { name: "", value: par }
-				: { name: par.slice(0, i), value: par.slice(i + 1) };
-		});
-	};
-	const item = (c: { name: string; value: string }) => ({
-		domain: null,
-		expires: null,
+	const item = (c: ReturnType<typeof lista>[number]) => ({
+		domain: c.hostOnly || !c.domain ? null : c.domain.replace(/^\./, ""),
+		expires: c.expires ?? null,
 		name: c.name,
 		partitioned: false,
-		path: "/",
-		sameSite: "lax",
-		secure: true,
+		path: c.path ?? "/",
+		sameSite: (c.sameSite ?? "lax").toLowerCase(),
+		secure: !!c.secure,
 		value: c.value,
 	});
 	const filtro = (args: any[]) => {

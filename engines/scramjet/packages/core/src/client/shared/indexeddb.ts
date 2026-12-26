@@ -1,10 +1,13 @@
+import { iswindow } from "@client/entry";
 import { ScramjetClient } from "@client/index";
+import { recusarOpaca } from "@client/opaca";
 import { prefixoDoPerfil } from "@client/perfil";
 import { String } from "@/shared/snapshot";
 
 export default function (client: ScramjetClient) {
 	client.Proxy("IDBFactory.prototype.open", {
 		apply(ctx) {
+			if (iswindow) recusarOpaca(client, "Failed to execute 'open' on 'IDBFactory'", "indexedDB");
 			ctx.args[0] = `${prefixoDoPerfil(client)}${client.urlInterna.origin}@${ctx.args[0]}`;
 		},
 	});

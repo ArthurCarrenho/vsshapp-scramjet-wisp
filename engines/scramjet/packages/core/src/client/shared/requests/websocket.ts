@@ -56,6 +56,13 @@ export default function (client: ScramjetClient, self: GlobalThis) {
 				);
 			}
 			const url = rawurl.href;
+			if (rawurl.protocol !== "ws:" && rawurl.protocol !== "wss:") {
+				throw excecaoDoNavegador(
+					client,
+					`Failed to construct 'WebSocket': The URL's scheme must be either 'http', 'https', 'ws', or 'wss'. '${rawurl.protocol.slice(0, -1)}' is not allowed.`,
+					"SyntaxError"
+				);
+			}
 			if (url.includes("#")) {
 				throw excecaoDoNavegador(
 					client,

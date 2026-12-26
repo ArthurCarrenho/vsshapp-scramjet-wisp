@@ -1,5 +1,6 @@
 import { ScramjetClient } from "@client/index";
 import { SCRAMJETCLIENT } from "@/symbols";
+import { raizOpaca } from "@client/opaca";
 import { String, Symbol_for, _URL } from "@/shared/snapshot";
 import { quadrosCrus } from "@client/pilha";
 import { janelaAberta, vistaDe } from "@client/janela-cruzada";
@@ -149,6 +150,7 @@ export default function (client: ScramjetClient, self: Self) {
 			// challenges.cloudflare.com dentro de um site, enxergava o <iframe> do pai.
 			try {
 				// Um about:blank herda a origem de quem o criou.
+				if (raizOpaca(client) !== raizOpaca(pai)) return null;
 				if (client.urlInterna.protocol !== "about:" && pai.url.origin !== client.urlInterna.origin)
 					return null;
 			} catch {
