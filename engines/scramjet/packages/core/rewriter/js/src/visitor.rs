@@ -6,7 +6,8 @@ use oxc::{
 	ast::ast::{
 		Argument, AssignmentExpression, AssignmentTarget, AssignmentTargetMaybeDefault,
 		AssignmentTargetProperty, AssignmentTargetPropertyIdentifier, BindingPattern,
-		BindingPatternKind, BindingProperty, CallExpression, ComputedMemberExpression,
+		BindingPatternKind, BindingProperty, CallExpression, ChainElement, ComputedMemberExpression,
+		Declaration, ModuleExportName, PropertyKind, RegExpLiteral,
 		DebuggerStatement, ExportAllDeclaration, ExportNamedDeclaration, Expression, ForStatement,
 		ForStatementInit, ForStatementLeft, FormalParameter, FunctionBody, IdentifierReference,
 		ImportDeclaration, ImportExpression, MemberExpression, MetaProperty, NewExpression,
@@ -98,6 +99,30 @@ where
 			|| (str.contains(':') && matches!(esquema.as_str(), "http" | "https" | "data" | "blob"))
 		{
 			self.rewrite_url(source, true);
+		}
+	}
+
+	fn inserir(&mut self, pos: u32, partes: &[&str]) {
+		self.trocar(Span::new(pos, pos), partes);
+	}
+
+	fn trocar(&mut self, span: Span, partes: &[&str]) {
+		let mut builder = StringBuilder::new_in(self.alloc);
+		for parte in partes {
+			builder.push_str(parte);
+		}
+		let text = builder.into_str();
+		self.jschanges.add(rewrite!(span, Replace { text }));
+	}
+
+	/// O nome exportado que o reescritor troca na leitura. Um namespace de módulo não tem protótipo, e
+	/// `ns.parent`, lido como `ns.$sj_parent`, só acha o que o módulo exporta com os dois nomes.
+	fn exportar_com_dois_nomes<'n>(&mut self, fim: u32, nomes: impl Iterator<Item = &'n str>) {
+		for nome in nomes {
+			if propriedade_insegura(nome) {
+				let config = self.config;
+				self.inserir(fim, &[";export{", nome, " as ", &config.wrappropertybase, nome, "};"]);
+			}
 		}
 	}
 
@@ -764,6 +789,35 @@ where
 		// specifiers below since those are binding names, not references
 		if let Some(declaration) = &it.declaration {
 			self.visit_declaration(declaration);
+			let fim = it.span.end;
+			match declaration {
+				Declaration::VariableDeclaration(v) => {
+					for d in &v.declarations {
+						let ids = d.id.get_binding_identifiers();
+						self.exportar_com_dois_nomes(fim, ids.iter().map(|i| i.name.as_str()));
+					}
+				}
+				Declaration::FunctionDeclaration(f) => {
+					self.exportar_com_dois_nomes(fim, f.id.iter().map(|i| i.name.as_str()));
+				}
+				Declaration::ClassDeclaration(c) => {
+					self.exportar_com_dois_nomes(fim, c.id.iter().map(|i| i.name.as_str()));
+				}
+				_ => {}
+			}
+		}
+		for s in &it.specifiers {
+			let nome = s.exported.name();
+			if propriedade_insegura(nome.as_str()) {
+				let config = self.config;
+				let local = s.local.name();
+				// `export { "a-b" as parent } from` escreve o nome local entre aspas.
+				let aspas = if matches!(s.local, ModuleExportName::StringLiteral(_)) { "\"" } else { "" };
+				self.inserir(
+					s.span.end,
+					&[",", aspas, local.as_str(), aspas, " as ", &config.wrappropertybase, nome.as_str()],
+				);
+			}
 		}
 		audit_skip!(it.specifiers, "export {x as y} is safe because you can only export locals");
 	}
@@ -821,9 +875,38 @@ where
 		walk::walk_block_statement(self, &it.block);
 	}
 
+	// O `groups` de um resultado não tem protótipo, e `r.groups.parent` precisa do do motor. Só o
+	// literal que dá um destes nomes a um grupo passa pelo cliente: um `exec` trocado no
+	// `RegExp.prototype` tiraria do V8 o caminho rápido de toda expressão regular da página.
+	#[coverage_checked(RegExpLiteral)]
+	fn visit_reg_exp_literal(&mut self, it: &RegExpLiteral<'data>) {
+		let fonte = it.regex.pattern.text.as_str();
+		let nomeia = fonte
+			.split("(?<")
+			.skip(1)
+			.any(|resto| resto.split('>').next().is_some_and(propriedade_insegura));
+		if nomeia {
+			let config = self.config;
+			self.inserir(it.span.start, &[" ", &config.wrapfn, ".regexp("]);
+			self.inserir(it.span.end, &[")"]);
+		}
+	}
+
 	#[coverage_checked(ObjectExpression)]
 	fn visit_object_expression(&mut self, it: &ObjectExpression<'data>) {
 		for prop in &it.properties {
+			// Um objeto sem protótipo recebe o do motor, que responde pelos nomes trocados e se
+			// apresenta como `null` (ver `client/shared/sem-prototipo.ts`).
+			if let ObjectPropertyKind::ObjectProperty(p) = prop
+				&& let Expression::NullLiteral(n) = &p.value
+				&& p.kind == PropertyKind::Init
+				&& !p.computed
+				&& p.key.static_name().is_some_and(|k| k == "__proto__")
+			{
+				let config = self.config;
+				self.trocar(n.span, &[&config.wrapfn, ".nulo"]);
+				continue;
+			}
 			if let ObjectPropertyKind::ObjectProperty(p) = prop
 				&& let Expression::Identifier(s) = &p.value
 				&& UNSAFE_GLOBALS.contains(&s.name.to_string().as_str())
@@ -995,12 +1078,26 @@ where
 		// por `$sj_eval`, o `delete` apagaria uma propriedade que não existe, e a do objeto ficaria.
 		if matches!(it.operator, UnaryOperator::Delete) {
 			let apaga = |nome: &str| nome == "postMessage" || UNSAFE_GLOBALS.contains(&nome);
-			let objeto = match &it.argument {
+			let mut alvo = &it.argument;
+			while let Expression::ParenthesizedExpression(p) = alvo {
+				alvo = &p.expression;
+			}
+			let objeto = match alvo {
 				Expression::StaticMemberExpression(s) if apaga(s.property.name.as_str()) => {
 					Some(&s.object)
 				}
 				Expression::ComputedMemberExpression(c) => match &c.expression {
 					Expression::StringLiteral(lit) if apaga(lit.value.as_str()) => Some(&c.object),
+					_ => None,
+				},
+				Expression::ChainExpression(c) => match &c.expression {
+					ChainElement::StaticMemberExpression(s) if apaga(s.property.name.as_str()) => {
+						Some(&s.object)
+					}
+					ChainElement::ComputedMemberExpression(c) => match &c.expression {
+						Expression::StringLiteral(lit) if apaga(lit.value.as_str()) => Some(&c.object),
+						_ => None,
+					},
 					_ => None,
 				},
 				_ => None,

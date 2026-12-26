@@ -665,12 +665,18 @@ mod tests {
 		}
 
 		// `export default` e `export { h }` já eram reescritos, e os especificadores são nomes de
-		// binding: `export { top }` exporta um local chamado `top`, e não pode virar `$wrap`.
+		// binding: `export { top }` exporta um local chamado `top`, e não pode virar `$wrap`. O nome que
+		// o reescritor troca na leitura sai também, para `ns.top` achar o que o módulo exporta.
 		assert!(reescrever_modulo("export default top").contains("$wrap(top)"));
 		assert_eq!(
 			reescrever_modulo("const top = 1; export { top }"),
-			"const top = 1; export { top }"
+			"const top = 1; export { top,top as $sj_top }"
 		);
+		assert_eq!(
+			reescrever_modulo("export { a as parent, b } from './x.js'").matches("a as $sj_parent").count(),
+			1
+		);
+		assert!(reescrever_modulo("export function parent(){}").ends_with(";export{parent as $sj_parent};"));
 	}
 
 	/// O que sai do rewriter tem de continuar sendo JavaScript, e quem confere é o mesmo parser.

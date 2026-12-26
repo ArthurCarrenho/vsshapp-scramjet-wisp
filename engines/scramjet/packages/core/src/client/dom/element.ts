@@ -8,6 +8,7 @@ import {
 	Object_keys,
 	Object_defineProperty,
 	_URL,
+	_ProxyNativo,
 	_Map,
 	_Set,
 } from "@/shared/snapshot";
@@ -1426,6 +1427,29 @@ export default function (client: ScramjetClient, self: typeof window) {
 		},
 		get(ctx) {
 			return getTextForElement(ctx.this, ctx.get());
+		},
+	});
+
+	// `el.dataset.parent = "x"` chega com o nome que o reescritor deu, e o objeto nativo criaria o
+	// atributo com ele. A leitura e o `delete` já caem no nome do site.
+	const base = client.config.globals.wrappropertybase;
+	const conjuntos = new WeakMap<object, DOMStringMap>();
+	client.Trap(["HTMLElement.prototype.dataset", "SVGElement.prototype.dataset", "MathMLElement.prototype.dataset"], {
+		get(ctx) {
+			const nativo = ctx.get() as DOMStringMap;
+			let conjunto = conjuntos.get(nativo);
+			if (!conjunto) {
+				conjunto = new _ProxyNativo(nativo, {
+					set(alvo, nome, valor) {
+						const doSite = typeof nome === "string" && nome.startsWith(base) ? nome.slice(base.length) : nome;
+
+						return Reflect.set(alvo, doSite, valor);
+					},
+				});
+				conjuntos.set(nativo, conjunto);
+			}
+
+			return conjunto;
 		},
 	});
 
