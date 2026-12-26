@@ -54,6 +54,7 @@ if (!existsSync(path.join(BACKEND, "node_modules/@mercuryworkshop/wisp-js"))) {
 const { server: wisp, logging } = await import(
 	pathToFileURL(path.join(BACKEND, "node_modules/@mercuryworkshop/wisp-js/src/entrypoints/server.mjs")).href);
 const { aplicarPolitica } = await import(pathToFileURL(path.join(BACKEND, "rede.js")).href);
+const { atenderSincrono } = await import(pathToFileURL(path.join(BACKEND, "sincrono.js")).href);
 
 logging.set_level(logging.WARN);
 
@@ -274,6 +275,12 @@ export async function subirPortal({ porta = 0, portaSites, statusDosAssets = nul
 		if (caminho === PREFIXO_DO_APP) {
 			res.writeHead(200, { "Content-Type": "text/plain", "Cache-Control": "no-store" });
 			return res.end("scramjet-wisp ok");
+		}
+
+		// O XHR síncrono de uma página, pela rota do backend que produção usa. O nível 2 abre a rede
+		// privada, onde os sites da bancada moram.
+		if (caminho === `${PREFIXO_DO_APP}sincrono`) {
+			return void atenderSincrono(req, res, { nivel: 2, resolver: (h) => wisp.options.dns_method(h) });
 		}
 
 		const doMotor = ROTAS_DO_MOTOR.find((r) => caminho.startsWith(r.prefixo));

@@ -41,7 +41,9 @@ export function origemDe(janela: any): string | null {
 		if (href !== "about:blank" && href !== "about:srcdoc") return cliente.urlInterna.origin;
 		let acima: any;
 		try {
-			acima = atual.parent !== atual ? atual.parent : atual.opener;
+			// O quadro de uma aba mora no shell, que não é do motor: quem criou a janela em branco dela é
+			// quem a abriu.
+			acima = atual.parent !== atual && atual.parent[SCRAMJETCLIENT] ? atual.parent : atual.opener;
 		} catch {
 			return null;
 		}
@@ -71,6 +73,93 @@ export function janelaReal<T>(valor: T): T {
  */
 export function vistaDe<T>(client: ScramjetClient, alvo: T): T {
 	if (!alvo || typeof alvo !== "object" || reais.has(alvo as any)) return alvo;
+
+	return abertas.get(client)?.get(alvo as any) ?? vistaDeAgora(client, alvo);
+}
+
+// ─── A janela que a página abriu ─────────────────────────────────────────────────────────────
+//
+// O retorno de `window.open` é um objeto só enquanto a janela existir, e o que ele deixa ler muda com
+// a navegação dela: a janela em branco e a da mesma origem se leem inteiras, e a de outro site
+// lança o SecurityError. Uma biblioteca de login (a MSAL, a do Google) lê `popup.location.href` num
+// intervalo e toma a falta de erro como a volta ao site dela. A regra é conferida a cada leitura.
+const abertas = new _WeakMap<ScramjetClient, WeakMap<object, any>>();
+
+/** De cada janela aberta, a pergunta "ela mostra outro site agora?". */
+const daAberta = new _WeakMap<object, () => unknown>();
+
+/** O que o `window.open` de `client` devolve para a janela `alvo`. */
+export function janelaAberta(client: ScramjetClient, alvo: any): any {
+	let cache = abertas.get(client);
+	if (!cache) abertas.set(client, (cache = new _WeakMap()));
+	const guardada = cache.get(alvo);
+	if (guardada) return guardada;
+
+	const presas = new _WeakMap<Function, Function>();
+	const deFora = () => {
+		const v = vistaDeAgora(client, alvo);
+
+		return v === alvo ? null : v;
+	};
+	const saida = (v: any, k: PropertyKey) => {
+		if (v === alvo) return janela;
+		// Um método da janela recebe a janela de verdade em `this`. Uma classe e uma função que a página
+		// pôs na janela passam como estão, e a troca do motor para um método nativo está no `unproxy`.
+		if (typeof v !== "function" || /^[A-Z]/.test(String(k))) return v;
+		if (Object.hasOwn(v, "prototype") && !client.box.unproxy.has(v)) return v;
+		let presa = presas.get(v);
+		if (!presa) {
+			presa = new _Proxy(v, {
+				apply: (fn: any, este, args) => Reflect_apply(fn, este === janela ? alvo : este, args),
+			}) as Function;
+			client.box.unproxy.set(presa, v);
+			presas.set(v, presa);
+		}
+
+		return presa;
+	};
+	const janela: any = new _Proxy(Object.create(null), {
+		get(_t, k) {
+			const v = deFora();
+
+			return v ? comVista(v, v[k]) : saida(Reflect.get(alvo, k, alvo), k);
+		},
+		set(_t, k, valor) {
+			const v = deFora();
+			if (v) {
+				v[k] = valor;
+
+				return true;
+			}
+
+			return Reflect.set(alvo, k, valor, alvo);
+		},
+		has: (_t, k) => Reflect.has(deFora() ?? alvo, k),
+		deleteProperty: (_t, k) => Reflect.deleteProperty(deFora() ?? alvo, k),
+		ownKeys: () => Reflect.ownKeys(deFora() ?? alvo),
+		getPrototypeOf: () => Reflect.getPrototypeOf(deFora() ?? alvo),
+		getOwnPropertyDescriptor(_t, k) {
+			const d = Reflect.getOwnPropertyDescriptor(deFora() ?? alvo, k);
+			if (!d) return undefined;
+			if (d.value === alvo) d.value = janela;
+
+			// Uma propriedade fixa da janela não existe no alvo deste Proxy, e ele só a mostra como
+			// configurável.
+			return { ...d, configurable: true };
+		},
+		defineProperty: (_t, k, d) => Reflect.defineProperty(deFora() ?? alvo, k, { ...d, configurable: true }),
+		setPrototypeOf: () => false,
+		preventExtensions: () => false,
+	});
+	const comVista = (vista: any, v: any) => (v === vista ? janela : v);
+	cache.set(alvo, janela);
+	reais.set(janela, alvo);
+	daAberta.set(janela, deFora);
+
+	return janela;
+}
+
+function vistaDeAgora<T>(client: ScramjetClient, alvo: T): T {
 	const minha = origemDe(client.global);
 	const dele = origemDe(alvo);
 	if (!minha || !dele || minha === dele) return alvo;
@@ -398,5 +487,8 @@ function criarVista(client: ScramjetClient, alvo: any, minha: string) {
 
 /** Verdadeiro quando `valor` é uma vista de outra origem. */
 export function ehVista(valor: unknown): boolean {
-	return !!valor && typeof valor === "object" && reais.has(valor as any);
+	if (!valor || typeof valor !== "object") return false;
+	const abertaDeFora = daAberta.get(valor as any);
+
+	return abertaDeFora ? !!abertaDeFora() : reais.has(valor as any);
 }

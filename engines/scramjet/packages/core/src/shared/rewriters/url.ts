@@ -321,6 +321,24 @@ export function rewriteUrl(
 	}
 }
 
+// O prefixo de um endereço do motor: o do contexto, ou o de outra aba do mesmo motor. Os dois só
+// diferem no último trecho, o id do quadro. O endereço de outra aba aparece numa janela aberta por
+// uma página: ela herda o endereço de quem a abriu quando esta escreve nela com `document.write`.
+function prefixoDoEndereco(href: string, prefixo: string): string | null {
+	if (String_startsWith(href, prefixo)) return prefixo;
+	const raiz = prefixo.slice(0, prefixo.lastIndexOf("/", prefixo.length - 2) + 1);
+	if (!String_startsWith(href, raiz)) return null;
+	const fim = href.indexOf("/", raiz.length);
+	if (fim < 0 || fim - raiz.length !== prefixo.length - 1 - raiz.length) return null;
+
+	return href.slice(0, fim + 1);
+}
+
+/** Verdadeiro para um endereço deste motor, do quadro do contexto ou do quadro de outra aba. */
+export function ehDoMotor(url: URL, context: ScramjetContext): boolean {
+	return prefixoDoEndereco(url.href, context.prefix.href) !== null;
+}
+
 export function unrewriteUrl(url: string | URL, context: ScramjetContext) {
 	url = String(url);
 	if (String_startsWith(url, "javascript:")) {
@@ -349,7 +367,8 @@ export function unrewriteUrl(url: string | URL, context: ScramjetContext) {
 			// custom protocol
 			return url;
 		}
-		if (!String_startsWith(realUrl.href, context.prefix.href)) {
+		const prefixo = prefixoDoEndereco(realUrl.href, context.prefix.href);
+		if (!prefixo) {
 			dbg.error("unrewriteurl: unexpected url", url);
 			return url;
 		}
@@ -360,7 +379,7 @@ export function unrewriteUrl(url: string | URL, context: ScramjetContext) {
 
 		return (
 			context.interface.codecDecode(
-				realUrl.href.slice(context.prefix.href.length)
+				realUrl.href.slice(prefixo.length)
 			) + realHash
 		);
 	} else if (url == "") {

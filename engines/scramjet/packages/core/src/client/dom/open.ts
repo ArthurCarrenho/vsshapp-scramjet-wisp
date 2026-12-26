@@ -1,7 +1,8 @@
 import { ScramjetClient } from "@client/index";
 import { SCRAMJETCLIENT } from "@/symbols";
-import { String, _URL } from "@/shared/snapshot";
+import { String, Symbol_for, _URL } from "@/shared/snapshot";
 import { quadrosCrus } from "@client/pilha";
+import { janelaAberta, vistaDe } from "@client/janela-cruzada";
 
 // vssh fork: o endereço relativo de um `window.open` se resolve pela página de entrada, a que
 // começou o script em execução (o "entry settings object" do HTML), e não pela janela dona do
@@ -60,7 +61,21 @@ function clienteDeEntrada(client: ScramjetClient): ScramjetClient {
 	return client;
 }
 
-export default function (client: ScramjetClient) {
+// O quadro do shell com o nome `nome`: o de outra aba, que o shell criou para a janela que a página abre.
+const QUADRO_DO_CONTROLLER = Symbol_for("controller frame handle");
+function quadroDeOutraAba(self: Self, nome: string): any {
+	let topo: Window = self as any;
+	while (topo.parent !== topo && topo.parent[SCRAMJETCLIENT]) topo = topo.parent;
+	if (topo.parent === topo) return null;
+	try {
+		const quadros = topo.parent.document.getElementsByName(nome);
+		for (let i = 0; i < quadros.length; i++) if ((quadros[i] as any)[QUADRO_DO_CONTROLLER]) return quadros[i];
+	} catch {}
+
+	return null;
+}
+
+export default function (client: ScramjetClient, self: Self) {
 	client.Proxy("window.open", {
 		apply(ctx) {
 			// undefined opens an about:blank window, pass through
@@ -85,18 +100,36 @@ export default function (client: ScramjetClient) {
 				}
 
 				ctx.args[1] = target;
+				const outra = quadroDeOutraAba(self, target)?.[QUADRO_DO_CONTROLLER];
+				const meu = client.context.prefix.href;
+				if (outra && typeof ctx.args[0] === "string" && ctx.args[0].startsWith(meu))
+					ctx.args[0] = new _URL(outra.prefix, meu).href + ctx.args[0].slice(meu.length);
 			}
 
 			const realwin = ctx.call();
 
-			if (!realwin) return ctx.return(realwin);
+			// O shell devolve uma alça, e não uma janela, para o destino que não roda no motor.
+			if (!realwin || realwin.window !== realwin) return ctx.return(realwin);
 
 			if (!(SCRAMJETCLIENT in realwin)) {
 				// i don't believe it's possible for a just-opened window to already have scramjet loaded but just in case
-				client.init.hookSubcontext(realwin);
+				client.init.hookSubcontext(realwin as unknown as Self);
 			}
 
-			return realwin;
+			// Um quadro da própria página é o mesmo objeto do `contentWindow` dele. A janela de uma aba
+			// não tem pai no motor.
+			const pai = realwin.parent as any;
+			ctx.return(pai !== realwin && pai[SCRAMJETCLIENT] ? vistaDe(client, realwin) : janelaAberta(client, realwin));
+		},
+	});
+
+	// Quem abriu a janela, pela vista de outra origem quando é de outro site.
+	client.Trap("window.opener", {
+		get(ctx) {
+			return vistaDe(client, ctx.get() as Window);
+		},
+		set(ctx, valor) {
+			ctx.set(valor as any);
 		},
 	});
 

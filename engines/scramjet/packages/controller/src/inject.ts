@@ -357,6 +357,13 @@ function instalarOuvinteDeCookie() {
 	navigator.serviceWorker?.startMessages?.();
 }
 
+/** A rota `/sincrono` fica na raiz do backend que serve o motor (`<raiz>/[v/<versao>/]scram/scramjet.js`). */
+function rotaDoPedidoSincrono(caminhoDoMotor: string, origem: string): string | undefined {
+	const raiz = /^(.*\/)(?:v\/[0-9a-f]{16}\/)?scram\/[^/]+$/.exec(caminhoDoMotor)?.[1];
+
+	return raiz === undefined ? undefined : new URL(`${raiz}sincrono`, origem).href;
+}
+
 class ExecutionContextWrapper {
 	client!: ScramjetClient;
 	cookieJar: CookieJar;
@@ -441,6 +448,10 @@ class ExecutionContextWrapper {
 				currentwin = currentwin.parent.window;
 			}
 		}
+		// A janela em branco que uma página abriu nasce com o contexto de quem a abriu, e mora no quadro de
+		// outra aba. Os endereços dela saem pelo prefixo desse quadro, que é o que a aba dela vigia.
+		const doQuadro = isTopLevel && controllerFrame ? new URL(controllerFrame.prefix, this.init.prefix) : null;
+		if (doQuadro && doQuadro.href !== this.init.prefix.href) this.init = { ...this.init, prefix: doQuadro };
 		const context: ScramjetContext = {
 			config: this.init.sjconfig,
 			prefix: this.init.prefix,
@@ -465,6 +476,7 @@ class ExecutionContextWrapper {
 				await this.transport.sendSetCookie(cookies, options);
 			},
 			portaDoTransporte: () => this.transport.novaPorta(),
+			enderecoSincrono: rotaDoPedidoSincrono(this.init.config.scramjetPath, this.init.prefix.origin),
 			shouldBlockMessageEvent: () => {
 				return false;
 			},

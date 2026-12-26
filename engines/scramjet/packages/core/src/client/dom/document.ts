@@ -1,3 +1,4 @@
+import { criadorDe } from "@client/criador";
 import { IncrementalHtmlRewriter, rewriteFragmento } from "@rewriters/html";
 import { ScramjetClient } from "@client/index";
 import { SCRAMJETCLIENT } from "@/symbols";
@@ -137,7 +138,7 @@ export default function (client: ScramjetClient, _self: Self) {
 	client.Trap("Document.prototype.domain", {
 		get(ctx) {
 			const nativo = ctx.get() as string;
-			if (ctx.this === client.global.document) return client.urlInterna.hostname;
+			if (ctx.this === client.global.document) return (criadorDe(client) ?? client).urlInterna.hostname;
 
 			return doDocumento(ctx.this, nativo, (c) => c.url.hostname);
 		},
@@ -175,6 +176,16 @@ export default function (client: ScramjetClient, _self: Self) {
 
 	client.Trap("Document.prototype.referrer", {
 		get() {
+			// O documento em branco tem por referenciador o endereço inteiro de quem o criou. O do `srcdoc`
+			// segue a política padrão, com um destino que não é HTTPS: vazio numa página HTTPS, e a origem
+			// numa página HTTP.
+			const criador = criadorDe(client);
+			if (criador) {
+				const url = criador.urlInterna;
+				if (client.urlInterna.href !== "about:srcdoc") return url.href;
+
+				return url.protocol === "http:" ? `${url.origin}/` : "";
+			}
 			if (!client.history) return "";
 			const atual = client.history[client.history.length - 1];
 			if (atual && typeof atual.referer === "string" && atual.url === client.urlInterna.href.split("#")[0])

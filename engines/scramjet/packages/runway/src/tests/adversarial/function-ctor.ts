@@ -185,4 +185,11 @@ export default [
 			assertEqual((await f().next()).value, 1, "first yielded value");
 		`,
 	}),
+	basicTest({
+		name: "function-arrow-tostring-ends-with-the-body",
+		js: `
+			assertEqual((() => top).toString(), "() => top", "arrow ending in a rewritten name");
+			assertEqual(((a) => a.location).toString(), "(a) => a.location", "arrow ending in a rewritten member");
+		`,
+	}),
 ];

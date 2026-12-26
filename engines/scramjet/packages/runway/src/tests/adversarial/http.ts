@@ -503,4 +503,16 @@ export default [
 			es.close();
 		`
 	),
+	basicTest({
+		name: "http-request-referrer-and-redirect",
+		js: `
+			assertEqual(new Request("/a", { referrer: "/z" }).referrer, location.origin + "/z", "relative referrer");
+			assertEqual(new Request("/a", { referrer: "https://other.example/z" }).referrer, "about:client", "cross-origin referrer");
+			assertEqual(new Request("/a", { referrer: "" }).referrer, "", "no referrer");
+			assertEqual(new Request("/a").referrer, "about:client", "default referrer");
+			const post = new Request("/a", { method: "POST", body: "x" });
+			assertEqual(new Request("/b", post).method, "POST", "a Request as the init");
+			assertEqual(Response.redirect("/q").headers.get("location"), location.origin + "/q", "redirect location");
+		`,
+	}),
 ];

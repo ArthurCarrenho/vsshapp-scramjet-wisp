@@ -10,7 +10,7 @@ import {
 	ScramjetFetchRequest,
 	ScramjetFetchResponse,
 } from ".";
-import { rewriteUrl, unrewriteBlob, unrewriteUrl } from "@rewriters/url";
+import { ehDoMotor, rewriteUrl, unrewriteBlob, unrewriteUrl } from "@rewriters/url";
 import { QP, parseRequest } from "./parse";
 import { siteRegistravel } from "@/shared/site";
 import { ScramjetHeaders } from "@/shared";
@@ -137,7 +137,7 @@ export async function doHandleFetch(
 				(request.rawReferrer ? new URL(request.rawReferrer) : undefined);
 			initiatorOriginUrl =
 				rawClient &&
-				rawClient.pathname.startsWith(handler.context.prefix.pathname)
+				ehDoMotor(rawClient, handler.context)
 					? new URL(unrewriteUrl(rawClient, handler.context))
 					: undefined;
 		}

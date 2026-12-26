@@ -56,6 +56,13 @@ export default function (client: ScramjetClient, self: GlobalThis) {
 				);
 			}
 			const url = rawurl.href;
+			if (url.includes("#")) {
+				throw excecaoDoNavegador(
+					client,
+					`Failed to construct 'WebSocket': The URL contains a fragment identifier ('${rawurl.hash.slice(1)}'). Fragment identifiers are not allowed in WebSocket URLs.`,
+					"SyntaxError"
+				);
+			}
 			// vssh fork: o `connect-src` do site que recusa o endereço recusa o socket nativo, como
 			// no Chrome: o socket nasce fechado, com o `error`, o `close` e a violação da política.
 			if (cspRecusa(client, "connect-src", url)) {
