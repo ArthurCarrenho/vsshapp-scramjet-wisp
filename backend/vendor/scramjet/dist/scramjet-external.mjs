@@ -23,6 +23,7 @@ export const {
 	defaultConfig,
 	defaultConfigDev,
 	discardRewriter,
+	ehDoMotor,
 	ehEnderecoDeModulo,
 	esquecerScripts,
 	flagEnabled,
