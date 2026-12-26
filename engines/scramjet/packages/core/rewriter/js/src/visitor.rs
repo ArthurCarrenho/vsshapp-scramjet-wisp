@@ -44,6 +44,15 @@ fn propriedade_insegura(nome: &str) -> bool {
 	UNSAFE_GLOBALS.contains(&nome) || UNSAFE_MEMBERS.contains(&nome)
 }
 
+/// O nome de uma chave de padrão que está escrita no código. Uma chave calculada não tem um.
+fn nome_da_chave<'data>(chave: &PropertyKey<'data>) -> Option<Atom<'data>> {
+	match chave {
+		PropertyKey::StaticIdentifier(id) => Some(id.name),
+		PropertyKey::StringLiteral(s) => Some(s.value),
+		_ => None,
+	}
+}
+
 pub struct Visitor<'alloc, 'data, E>
 where
 	E: UrlRewriter,
@@ -174,6 +183,21 @@ where
 		}
 	}
 
+	/// `const { location, ...resto } = x` sai como `{ $sj_location: location, ...resto }`, e o
+	/// navegador tira do resto a chave com o nome do motor, que não existe. O `$clean` recebe o
+	/// resto e os nomes que o site escreveu no padrão, e os apaga. Um padrão sem nenhum deles não
+	/// paga a chamada.
+	fn limpar_resto(&self, restids: &mut Vec<Atom<'data>>, resto: &str, trocadas: Vec<Atom<'data>>) {
+		if trocadas.is_empty() {
+			return;
+		}
+		let mut argumentos = resto.to_string();
+		for nome in trocadas {
+			argumentos.push_str(&format!(",\"{}\"", nome));
+		}
+		restids.push(self.alloc.alloc_str(&argumentos).into());
+	}
+
 	fn recurse_object_assignment_target(
 		&mut self,
 		s: &ObjectAssignmentTarget<'data>,
@@ -181,15 +205,24 @@ where
 		location_assigned: &mut bool,
 	) {
 		if let Some(r) = &s.rest {
+			let trocadas = s
+				.properties
+				.iter()
+				.filter_map(|prop| match prop {
+					AssignmentTargetProperty::AssignmentTargetPropertyIdentifier(p) => Some(p.binding.name),
+					AssignmentTargetProperty::AssignmentTargetPropertyProperty(p) => nome_da_chave(&p.name),
+				})
+				.filter(|nome| UNSAFE_GLOBALS.contains(&nome.as_str()))
+				.collect();
 			// { ...rest } = self;
 			match &r.target {
 				AssignmentTarget::AssignmentTargetIdentifier(i) => {
 					if i.name == "location" {
 						self.jschanges.add(rewrite!(i.span, TempVar));
-						restids.push(self.alloc.alloc_str(&self.config.templocid).into());
+						self.limpar_resto(restids, &self.config.templocid, trocadas);
 						*location_assigned = true;
 					} else {
-						restids.push(i.name);
+						self.limpar_resto(restids, i.name.as_str(), trocadas);
 					}
 				}
 				// `({...obj.a} = x)` é JS VÁLIDO — o alvo de um rest pode ser qualquer expressão de
@@ -198,8 +231,7 @@ where
 				// sintaxe derruba o rewriter inteiro, não só aquele script.
 				//
 				// Não entra em `restids` porque `$clean` recebe o NOME de quem guardou o rest, e
-				// aqui não há nome. Hoje isso não custa nada: o `$clean` do runtime
-				// (`core/src/client/shared/wrap.ts`) é um corpo vazio com um TODO.
+				// aqui não há nome: o resto fica com a propriedade que o padrão já tirou.
 				_ => self.recurse_assignment_target(&r.target, restids, location_assigned),
 			}
 		}
@@ -414,14 +446,20 @@ where
 				}
 
 				if let Some(r) = &p.rest {
+					let trocadas = p
+						.properties
+						.iter()
+						.filter_map(|prop| nome_da_chave(&prop.key))
+						.filter(|nome| UNSAFE_GLOBALS.contains(&nome.as_str()))
+						.collect();
 					match &r.argument.kind {
 						BindingPatternKind::BindingIdentifier(i) => {
 							if no_shadow && i.name == "location" {
 								self.jschanges.add(rewrite!(i.span, TempVar));
-								restids.push(self.alloc.alloc_str(&self.config.templocid).into());
+								self.limpar_resto(restids, &self.config.templocid, trocadas);
 								*location_assigned = true;
 							} else {
-								restids.push(i.name);
+								self.limpar_resto(restids, i.name.as_str(), trocadas);
 							}
 						}
 						_ => panic!("what?"),
@@ -446,8 +484,8 @@ where
 					self.recurse_binding_pattern(elem, restids, no_shadow, location_assigned);
 				}
 				// O rest de um ARRAY não entra em `restids`, e a diferença é real: `restids` existe
-				// para o `$clean` limpar as propriedades reescritas que um rest de OBJETO recolhe
-				// (`const {...r} = x` traz `$sj_location`). Um rest de array recolhe valores, não
+				// para o `$clean` tirar do rest de um OBJETO a propriedade que o padrão leu pelo nome
+				// do motor (ver `limpar_resto`). Um rest de array recolhe valores, não
 				// propriedades — não há o que limpar. O que ele ainda precisa é do tratamento de
 				// sombra, e recursar dá isso de graça pelo braço BindingIdentifier.
 				if let Some(r) = &p.rest {

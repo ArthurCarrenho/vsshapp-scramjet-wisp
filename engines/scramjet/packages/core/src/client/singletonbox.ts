@@ -28,6 +28,8 @@ export class SingletonBox {
 	// De cada função do motor para a nativa que ela cobre. As chaves são fracas: a função que cobre
 	// o `postMessage` de um objeto da página (ver `shared/postmessage.ts`) vai embora com ele.
 	unproxy = new WeakMap<any, any>();
+	/** O protótipo que o motor põe nos objetos sem um, de cada realm (ver `shared/sem-prototipo.ts`). */
+	nulos = new WeakSet<object>();
 
 	ctors: Record<string, Function[]> = {};
 
