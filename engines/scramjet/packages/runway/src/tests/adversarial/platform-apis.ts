@@ -7,6 +7,17 @@ import { basicTest, htmlTest } from "../../testcommon.ts";
 
 export default [
 	basicTest({
+		name: "platform-sem-fedcm",
+		scramjetOnly: true,
+		js: `
+			assert(!("IdentityCredential" in window), "IdentityCredential is absent");
+			let leu = false;
+			const mode = Object.defineProperty({}, "mode", { get() { leu = true; } });
+			await navigator.credentials.get({ identity: mode }).catch(() => {});
+			assertEqual(leu, false, "the identity request is never read");
+		`,
+	}),
+	basicTest({
 		name: "platform-blob-basics",
 		js: `
 			const b = new Blob(["hello"], { type: "text/plain" });
