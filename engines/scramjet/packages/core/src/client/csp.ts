@@ -28,6 +28,24 @@ const PADRAO: Record<string, number> = {
 	"ftp:": 21,
 };
 
+/**
+ * Os `<meta>` que trazem uma política. Só o filho do `<head>` vale, e a busca fica nele: ela roda a
+ * cada `innerHTML` e a cada pedido, e no documento inteiro custaria o tamanho da página.
+ */
+export function metasDeCsp(client: ScramjetClient, doc: Document): ArrayLike<Element> {
+	try {
+		const cabeca = client.descriptors.get("Document.prototype.head", doc);
+		if (cabeca)
+			return client.natives.call(
+				"Element.prototype.querySelectorAll",
+				cabeca,
+				'meta[http-equiv="content-security-policy" i]',
+			);
+	} catch {}
+
+	return [];
+}
+
 function politicas(client: ScramjetClient): string[] {
 	const saida: string[] = [];
 	try {
@@ -37,11 +55,7 @@ function politicas(client: ScramjetClient): string[] {
 	try {
 		const doc = client.global.document;
 		if (doc) {
-			const metas = client.natives.call(
-				"Document.prototype.querySelectorAll",
-				doc,
-				'meta[http-equiv="content-security-policy" i]',
-			) as NodeListOf<Element>;
+			const metas = metasDeCsp(client, doc);
 			for (let i = 0; i < metas.length; i++) {
 				const original =
 					client.natives.call(

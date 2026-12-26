@@ -479,4 +479,39 @@ export default [
 			});
 		},
 	}),
+
+	// The site's default policy approves its own strings. What it sees is the text
+	// the page wrote, never the engine's rewrite of it.
+	serverTest({
+		name: "trustedtypes-default-policy-sees-only-the-page-text",
+		async start(server, _port, { pass, fail }) {
+			server.on("request", (req, res) => {
+				const url = new URL(req.url!, "http://x");
+				if (url.pathname === "/result") {
+					res.end();
+					const got = url.searchParams.get("got");
+					if (got === "5,7,true,0") pass();
+					else fail(`got ${got}`);
+				} else if (url.pathname === "/") {
+					res.writeHead(200, {
+						"content-type": "text/html",
+						"content-security-policy": "require-trusted-types-for 'script'",
+					});
+					res.end(`<!doctype html><body><script>
+						const seen = [];
+						let violations = 0;
+						document.addEventListener("securitypolicyviolation", () => violations++);
+						trustedTypes.createPolicy("default", { createScript: (s) => (seen.push(s), s) });
+						const five = new Function("a", "return a + location.href.length * 0")(5);
+						const seven = Function("return window === self ? 7 : 0")();
+						const clean = seen.length === 2 && seen.every((s) => s.startsWith("(function anonymous(") && !/scramjet|scramtag|\\$/.test(s));
+						setTimeout(() => fetch("/result?got=" + [five, seven, clean, violations]), 50);
+					</script>`);
+				} else {
+					res.writeHead(404);
+					res.end();
+				}
+			});
+		},
+	}),
 ];
