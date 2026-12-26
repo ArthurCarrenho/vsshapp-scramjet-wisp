@@ -165,11 +165,8 @@ export default [
 		`,
 	}),
 	basicTest({
-		// KNOWN FAILURE: the accessor lives on Object.prototype, so an object
-		// with a null prototype never reaches it - the write lands in an own
-		// property literally called $scramjet__location. Null-prototype
-		// dictionaries are the standard shape for parsed query strings, i18n
-		// tables and JSON maps.
+		// Null-prototype dictionaries are the standard shape for parsed query strings, i18n tables
+		// and JSON maps, and they do not see the accessors of Object.prototype.
 		name: "unsafeprops-null-prototype",
 		js: `
 			const o = Object.create(null);

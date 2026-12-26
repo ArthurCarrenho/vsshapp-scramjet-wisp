@@ -12,7 +12,6 @@
 		"longtail-api-typed-om-custom-property-readback",
 		"referer-document-referrer-is-not-current-location",
 		"unsafeprops-frozen-strict-assign",
-		"unsafeprops-null-prototype",
 		"unsafeprops-super",
 		"wpt-fetch-metadata-generated-audioworklet-https-sub-html",
 		"wpt-fetch-metadata-generated-element-a-https-sub-html",

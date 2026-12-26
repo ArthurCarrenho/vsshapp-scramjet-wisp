@@ -385,4 +385,38 @@ export default [
 			assertEqual(dt2.files[0].name, "f.txt", "file name");
 		`,
 	}),
+
+	// A dictionary with no prototype, and the rest of a destructuring, keep the names the page
+	// wrote. `location`, `top` and `parent` are the ones the engine reads by another name.
+	basicTest({
+		name: "platform-dicionario-sem-prototipo-e-resto",
+		js: `
+			const n = Object.create(null);
+			const key = "location";
+			n[key] = 1;
+			n.top = 2;
+			assertDeepEqual([n.location, n["top"], JSON.stringify(n)], [1, 2, '{"location":1,"top":2}'], "a prototype-less dictionary");
+			assertDeepEqual(Object.keys(n), ["location", "top"], "its keys");
+			delete n.top;
+			assertEqual("top" in n, false, "delete");
+			assertEqual(Object.getPrototypeOf(n), null, "Object.getPrototypeOf");
+			assertEqual(Reflect.getPrototypeOf(n), null, "Reflect.getPrototypeOf");
+			assertEqual(n.toString, undefined, "nothing inherited");
+			const later = Object.setPrototypeOf({ parent: 3 }, null);
+			assertDeepEqual([later.parent, Object.getPrototypeOf(later)], [3, null], "setPrototypeOf(null)");
+			const frozen = Object.freeze({ __proto__: null });
+			assertEqual(Object.setPrototypeOf(frozen, null), frozen, "a frozen prototype-less object");
+			assertEqual(Object.groupBy(["x"], () => "top").top.length, 1, "Object.groupBy");
+
+			const { location: l, ...rest } = { location: 1, top: 2, b: 3 };
+			assertDeepEqual([l, rest], [1, { top: 2, b: 3 }], "declaration");
+			const props = ({ location, ...others }) => others;
+			assertDeepEqual(props({ location: 1, id: "x" }), { id: "x" }, "parameter");
+			let t, r;
+			({ top: t, ...r } = { top: 1, parent: 2 });
+			assertDeepEqual([t, r], [1, { parent: 2 }], "assignment");
+			for (const { parent: p, ...q } of [{ parent: 1, y: 1 }]) assertDeepEqual(q, { y: 1 }, "for of");
+			try { throw { top: 1, k: 1 } } catch ({ top: e, ...q }) { assertDeepEqual(q, { k: 1 }, "catch"); }
+		`,
+	}),
 ];

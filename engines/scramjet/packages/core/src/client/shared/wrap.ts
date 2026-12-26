@@ -133,8 +133,10 @@ export default function (client: ScramjetClient, self: GlobalThis) {
 		enumerable: false,
 	});
 	Object_defineProperty(self, client.config.globals.cleanrestfn, {
-		value: function (obj) {
-			// TODO
+		// Tira do resto de uma desestruturação as chaves que o padrão leu pelo nome do motor (ver
+		// `limpar_resto` em `rewriter/js/src/visitor.rs`). O resto é um objeto novo, só do site.
+		value: function (resto: any, ...nomes: string[]) {
+			for (let i = 0; i < nomes.length; i++) delete resto[nomes[i]];
 		},
 		writable: false,
 		configurable: false,
