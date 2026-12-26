@@ -5,7 +5,8 @@ import * as fluxo from "@/shared/htmlparser";
 import { encodeXML } from "@/shared/htmlparser/serializer";
 import { URLMeta, ehEnderecoDeModulo, rewriteUrl } from "@rewriters/url";
 import { rewriteCss } from "@rewriters/css";
-import { nonceDaPolitica } from "@/fetch/headers";
+import { hashesDaPolitica, nonceDaPolitica, nonceDoMotor } from "@/fetch/headers";
+import { sha256Hex } from "@/shared/sha256";
 import { rewriteJs } from "@rewriters/js";
 import { ScramjetContext } from "@/shared";
 import { htmlRules } from "@/shared/htmlRules";
@@ -792,6 +793,27 @@ function scriptDoMotor(src: string, meta: URLMeta): Record<string, string> {
 	return attribs;
 }
 
+/** A política aceita, pelo hash, o texto deste script? O motor só calcula o SHA-256. */
+function aceitoPeloHash(texto: string, hashes: string[]): boolean {
+	if (hashes.some((h) => !h.startsWith("sha256-"))) return true;
+	const hex = sha256Hex(texto.replace(/\r\n?/g, "\n"));
+	const bytes = new Uint8Array(hex.length / 2);
+	for (let i = 0; i < bytes.length; i++) bytes[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+
+	return hashes.includes("sha256-" + bytesToBase64(bytes));
+}
+
+/**
+ * Num script clássico, o `<!--` do começo e o `-->` da última linha comentam o resto da linha, e só
+ * ela: é a forma de esconder o código de um navegador antigo. O analisador não os conhece, e eles
+ * viram `//` com a mesma largura, para as posições do código não mudarem.
+ */
+function semMarcaDeComentario(js: string): string {
+	return js
+		.replace(/^(\s*)<!--/, "$1//--")
+		.replace(/((?:^|[\r\n])[^\S\r\n]*)-->([^\r\n]*\s*)$/, "$1//>$2");
+}
+
 function traverseParsedHtml(
 	node: any,
 	context: ScramjetContext,
@@ -805,8 +827,11 @@ function traverseParsedHtml(
 		!("nonce" in meta) &&
 		node.attribs?.["http-equiv"]?.toLowerCase() === "content-security-policy"
 	) {
-		const nonce = nonceDaPolitica(node.attribs.content ?? "");
+		const politica = node.attribs.content ?? "";
+		const hashes = hashesDaPolitica(politica);
+		const nonce = nonceDaPolitica(politica) ?? (hashes.length ? nonceDoMotor() : undefined);
 		if (nonce) meta.nonce = nonce;
+		if (hashes.length) meta.hashes = hashes;
 	}
 
 	if (node.attribs) {
@@ -866,8 +891,9 @@ function traverseParsedHtml(
 			node.attribs["scramjet-attr-script-source-src"] = bytesToBase64(
 				TextEncoder_encode(js)
 			);
-			const htmlcomment = /<!--[\s\S]*?-->/g;
-			js = js.replace(htmlcomment, "");
+			if (meta.hashes && meta.nonce && aceitoPeloHash(js, meta.hashes))
+				node.attribs.nonce = meta.nonce;
+			if (!module) js = semMarcaDeComentario(js);
 			node.children[0].data = rewriteJs(
 				js,
 				"(inline script element)",

@@ -97,13 +97,19 @@ export default function (client: ScramjetClient, _self: Self) {
 
 	client.Proxy("Document.parseHTMLUnsafe", {
 		apply(ctx) {
-			const html = String(ctx.args[0]);
-			ctx.args[0] = rewriteFragmento(html, client.context, client.meta, {
-				loadScripts: false,
-				inline: true,
-				source: client.urlInterna.href,
-				apisource: "Document.parseHTMLUnsafe",
-			});
+			ctx.args[0] = comoOriginal(
+				client,
+				"TrustedHTML",
+				ctx.args[0],
+				(html) =>
+					rewriteFragmento(html, client.context, client.meta, {
+						loadScripts: false,
+						inline: true,
+						source: client.urlInterna.href,
+						apisource: "Document.parseHTMLUnsafe",
+					}),
+				"Document parseHTMLUnsafe",
+			);
 		},
 	});
 

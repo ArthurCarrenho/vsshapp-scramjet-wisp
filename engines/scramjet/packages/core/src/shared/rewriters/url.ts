@@ -43,6 +43,8 @@ export type URLMeta = {
 	recusaImagem?: (url: string) => boolean;
 	/** O nonce que a CSP de um `<meta>` pede aos scripts, e que o `srcdoc` de um quadro herda. */
 	nonce?: string;
+	/** Os hashes que a mesma CSP aceita num script de dentro da página. */
+	hashes?: string[];
 };
 
 function tryCanParseURL(url: string, origin?: string | URL): _URL | null {

@@ -34,6 +34,25 @@ function doAutor(endereco: string, context: ScramjetContext): string | null {
 	}
 }
 
+// O `CSS.escape` de um endereço põe uma barra em cada `:`, `/` e `.` dele. O texto sem os escapes é
+// que é o endereço; o reescrito volta sem aspa, parêntese nem barra que fechem o `url()`.
+const ESCAPE = /\\(?:([0-9a-f]{1,6})(?:\r\n|[ \t\r\n\f])?|(\r\n|[\n\r\f])|([\s\S]))/gi;
+
+function semEscape(texto: string): string {
+	return texto.replace(ESCAPE, (_, hex, linha, letra) => {
+		if (linha !== undefined) return "";
+		if (letra !== undefined) return letra;
+		const codigo = parseInt(hex, 16);
+
+		return codigo === 0 || codigo > 0x10ffff || (codigo >= 0xd800 && codigo <= 0xdfff)
+			? "\ufffd"
+			: String.fromCodePoint(codigo);
+	});
+}
+
+const emPorcento = (c: string) =>
+	"%" + c.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0");
+
 function handleCss(
 	type: "rewrite" | "unrewrite",
 	css: string,
@@ -48,9 +67,14 @@ function handleCss(
 	css = String(css);
 	const n = css.length;
 	const encode = (u: string) => {
-		const t = u.trim();
-		if (type === "rewrite")
-			return rewriteUrl(t, context, meta!, ABSOLUTO.test(t) ? undefined : { autor: t });
+		let t = u.trim();
+		const comEscape = t.includes("\\");
+		if (comEscape) t = semEscape(t);
+		if (type === "rewrite") {
+			const endereco = rewriteUrl(t, context, meta!, ABSOLUTO.test(t) ? undefined : { autor: t });
+
+			return comEscape ? endereco.replace(/[()'"\\]/g, emPorcento) : endereco;
+		}
 		if (!absoluto) {
 			const autor = doAutor(t, context);
 			if (autor !== null) return autor;

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { basicTest, htmlTest } from "../../testcommon.ts";
 
 // Assorted platform APIs that pages lean on constantly: blobs and object URLs,
@@ -5,7 +6,25 @@ import { basicTest, htmlTest } from "../../testcommon.ts";
 // navigator surface. Anywhere the proxy's own plumbing becomes visible here it
 // ends up in analytics payloads and error reports.
 
+const comHash = (js: string) =>
+	"'sha256-" + createHash("sha256").update(js).digest("base64") + "'";
+const DA_CASA = `window.casa = location.hostname;`;
+const DO_TESTE = `runTest(async () => {
+	assertEqual(window.casa, "localhost", "an inline script the policy knows by its hash runs");
+	assertEqual(window.alheio, undefined, "an inline script the policy does not know is refused");
+	assertEqual(window.velho, 1, "code hidden from old browsers by an HTML comment runs");
+	assertEqual(window.texto, "a<!-- b -->c", "a comment inside a string stays in it");
+}, true);`;
+const VELHO = "<!-- hide\nwindow.velho = 1;\n//-->";
+const TEXTO = `window.texto = "a<!-- b -->c";`;
+
 export default [
+	htmlTest({
+		name: "platform-script-de-dentro-aceito-pelo-hash",
+		html: `<!DOCTYPE html><html><head><meta http-equiv="Content-Security-Policy" content="script-src 'self' 'unsafe-eval' ${[DA_CASA, DO_TESTE, VELHO, TEXTO].map(comHash).join(" ")}">
+<script>${DA_CASA}</script><script>window.alheio = location.hostname;</script><script>${VELHO}</script><script>${TEXTO}</script></head>
+<body><script>${DO_TESTE}</script></body></html>`,
+	}),
 	basicTest({
 		name: "platform-sem-fedcm",
 		scramjetOnly: true,

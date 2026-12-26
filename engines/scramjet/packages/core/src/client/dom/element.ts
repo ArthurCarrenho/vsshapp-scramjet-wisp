@@ -23,7 +23,7 @@ import {
 	isScriptType,
 } from "@/shared/mime";
 import { ForeignContext } from "@/shared/rewriters/html";
-import { comoOriginal, type TipoConfiavel } from "@/shared/confiavel";
+import { comoOriginal, ehConfiavel, type TipoConfiavel } from "@/shared/confiavel";
 import { vistaDe } from "@client/janela-cruzada";
 import { allowNativo } from "@/shared/permissoes";
 import { trocarRapida } from "@client/shared/troca-rapida";
@@ -882,14 +882,20 @@ export default function (client: ScramjetClient, self: typeof window) {
 
 	client.Proxy("Element.prototype.setHTMLUnsafe", {
 		apply(ctx) {
-			const html = String(ctx.args[0]);
-			ctx.args[0] = rewriteFragmento(html, client.context, client.meta, {
-				loadScripts: false,
-				inline: true,
-				source: client.urlInterna.href,
-				apisource: "set Element.prototype.setHTMLUnsafe",
-				foreignContext: foreignContextForElement(client, ctx.this),
-			});
+			ctx.args[0] = comoOriginal(
+				client,
+				"TrustedHTML",
+				ctx.args[0],
+				(html) =>
+					rewriteFragmento(html, client.context, client.meta, {
+						loadScripts: false,
+						inline: true,
+						source: client.urlInterna.href,
+						apisource: "set Element.prototype.setHTMLUnsafe",
+						foreignContext: foreignContextForElement(client, ctx.this),
+					}),
+				"Element setHTMLUnsafe",
+			);
 		},
 	});
 
@@ -934,7 +940,13 @@ export default function (client: ScramjetClient, self: typeof window) {
 	});
 	client.Proxy("ShadowRoot.prototype.setHTMLUnsafe", {
 		apply(ctx) {
-			ctx.args[0] = htmlDoShadow(String(ctx.args[0]), "ShadowRoot.prototype.setHTMLUnsafe");
+			ctx.args[0] = comoOriginal(
+				client,
+				"TrustedHTML",
+				ctx.args[0],
+				(html) => htmlDoShadow(html, "ShadowRoot.prototype.setHTMLUnsafe"),
+				"ShadowRoot setHTMLUnsafe",
+			);
 		},
 	});
 	client.Proxy("ShadowRoot.prototype.getHTML", {
@@ -1475,20 +1487,31 @@ export default function (client: ScramjetClient, self: typeof window) {
 		apply(ctx) {
 			// O navegador recusa um símbolo com o erro dele.
 			if (typeof ctx.args[1] === "symbol") return;
-			const html = String(ctx.args[0]);
+			// Um objeto da política do site segue como objeto até o navegador, que recusa a string num
+			// documento que exige Trusted Types.
+			const original = ehConfiavel(client, ctx.args[0], "TrustedHTML")
+				? ctx.args[0]
+				: String(ctx.args[0]);
 			// O tipo se converte uma vez: um objeto cujo texto muda entre duas leituras escolheria um
 			// analisador aqui e outro no navegador.
 			const mime = String(ctx.args[1]);
-			ctx.args[0] = html;
+			ctx.args[0] = original;
 			ctx.args[1] = mime;
 			// TODO: what do we do if it's xml/svg?
 			if (!isHtmlMimeType(mime)) return;
-			ctx.args[0] = rewriteFragmento(html, client.context, client.meta, {
-				loadScripts: false,
-				inline: true,
-				source: client.urlInterna.href,
-				apisource: "DOMParser.prototype.parseFromString",
-			});
+			ctx.args[0] = comoOriginal(
+				client,
+				"TrustedHTML",
+				original,
+				(html) =>
+					rewriteFragmento(html, client.context, client.meta, {
+						loadScripts: false,
+						inline: true,
+						source: client.urlInterna.href,
+						apisource: "DOMParser.prototype.parseFromString",
+					}),
+				"DOMParser parseFromString",
+			);
 		},
 	});
 }

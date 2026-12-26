@@ -16,6 +16,7 @@ import { RawHeaders } from "@mercuryworkshop/proxy-transports";
 import { _URL, _Set } from "@/shared/snapshot";
 import { createReferrerString } from "./util";
 import { POLITICA_DO_MOTOR } from "@/shared/confiavel";
+import { bytesToBase64 } from "@/shared/util";
 
 /**
  * Headers for security policy features that haven't been emulated yet
@@ -265,7 +266,42 @@ export function nonceDaPolitica(valor: string): string | undefined {
 	return undefined;
 }
 
-export function politicaDoMeta(valor: string, prefixo?: string): string | null {
+const HASH_DE_FONTE = /^'(sha(?:256|384|512))-([A-Za-z0-9+/_-]+={0,2})'$/i;
+
+/**
+ * Os hashes que a política aceita num script de dentro da página. O código de um script assim muda
+ * na reescrita, e o hash dele com o código. O reescritor confere o texto do site e dá ao elemento o
+ * nonce que `politicaDoMeta` põe na política.
+ */
+export function hashesDaPolitica(valor: string): string[] {
+	for (const nome of ["script-src-elem", "script-src", "default-src"]) {
+		for (const bruta of valor.split(";")) {
+			const partes = bruta.trim().split(/\s+/);
+			if (partes[0].toLowerCase() !== nome) continue;
+
+			return partes.flatMap((f) => {
+				const m = HASH_DE_FONTE.exec(f);
+
+				return m
+					? [m[1].toLowerCase() + "-" + m[2].replace(/-/g, "+").replace(/_/g, "/")]
+					: [];
+			});
+		}
+	}
+
+	return [];
+}
+
+/** Um nonce novo, para uma política de hashes que não traz nenhum. */
+export function nonceDoMotor(): string {
+	return bytesToBase64(crypto.getRandomValues(new Uint8Array(16)));
+}
+
+export function politicaDoMeta(
+	valor: string,
+	prefixo?: string,
+	nonce?: string
+): string | null {
 	const diretivas = new Map<string, string[]>();
 	for (const bruta of valor.split(";")) {
 		const partes = bruta.trim().split(/\s+/).filter(Boolean);
@@ -309,6 +345,12 @@ export function politicaDoMeta(valor: string, prefixo?: string): string | null {
 		// `client/csp.ts`), e o navegador o recusa como o Chrome: sem exceção, com o evento `error`
 		// e o `securitypolicyviolation`.
 		if (proprio) guardadas.unshift(nome === "worker-src" && prefixo ? prefixo : "'self'");
+		if (
+			/^(?:default-src|script-src|script-src-elem)$/.test(nome) &&
+			fontes.some((f) => HASH_DE_FONTE.test(f)) &&
+			!fontes.some((f) => /^'nonce-/i.test(f))
+		)
+			guardadas.push(`'nonce-${nonce ?? nonceDoMotor()}'`);
 		const semNone = guardadas.filter((f) => f.toLowerCase() !== "'none'");
 		saida.push([nome, ...(semNone.length ? semNone : ["'none'"])].join(" "));
 	}
