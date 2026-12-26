@@ -15,6 +15,36 @@ import { basicTest } from "../../testcommon.ts";
 
 export default [
 	basicTest({
+		name: "shadow-super-members",
+		js: `
+			class Base {
+				get parent() { return this._p; }
+				set parent(v) { this._p = v; }
+				get top() { return 7; }
+				eval(x) { return x; }
+				postMessage(a, b) { return [a, b, this._p].join(); }
+				static get location() { return "base"; }
+			}
+			class Filha extends Base {
+				get parent() { return super.parent; }
+				set parent(v) { super.parent = v; }
+				get top() { return super["top"] + 1; }
+				eval(x) { return super.eval(x); }
+				postMessage(a, b) { return super.postMessage(a, b); }
+				ler(nome) { return super[nome]; }
+				static get location() { return super.location + "!"; }
+			}
+			const f = new Filha();
+			f.parent = 3;
+			assertEqual(f.parent, 3, "super.parent as getter and setter");
+			assertEqual(f.top, 8, "super['top']");
+			assertEqual(f.eval("1+1"), "1+1", "super.eval()");
+			assertEqual(f.postMessage(1, 2), "1,2,3", "super.postMessage()");
+			assertEqual(f.ler("parent"), 3, "super[name]");
+			assertEqual(Filha.location, "base!", "a static super.location");
+		`,
+	}),
+	basicTest({
 		name: "shadowing-let-const",
 		js: `
 			{

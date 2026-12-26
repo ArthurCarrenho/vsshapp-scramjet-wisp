@@ -108,6 +108,9 @@ where
 	}
 
 	fn handle_computed_member_expression(&mut self, it: &ComputedMemberExpression<'data>) {
+		if matches!(&it.object, Expression::Super(_)) {
+			return;
+		}
 		// `x["postMessage"](...)` is the same call as `x.postMessage(...)`, and the static branch in
 		// visit_member_expression wraps the object so the envelope can carry the real origin. Spelling
 		// the property as a string used to skip that wrap entirely — the TODO over there says as much
@@ -521,7 +524,9 @@ where
 		s: &oxc::ast::ast::StaticMemberExpression<'data>,
 	) {
 		// window.location = ...
-		if propriedade_insegura(s.property.name.as_str()) {
+		if !matches!(&s.object, Expression::Super(_))
+			&& propriedade_insegura(s.property.name.as_str())
+		{
 			self.jschanges.add(rewrite!(
 				s.property.span(),
 				RewriteProperty {
@@ -660,7 +665,12 @@ where
 					return; // unwise to walk the rest of the tree
 				}
 
-				if propriedade_insegura(s.property.name.as_str()) {
+				// `super.parent` lê a propriedade da classe de cima, e nunca a da janela. Com o nome
+				// trocado, o acessor do cliente leria `this.parent`, que é o getter que chamou, e a
+				// chamada não teria fim. O mesmo vale para `super["parent"]` e para a atribuição.
+				if !matches!(&s.object, Expression::Super(_))
+					&& propriedade_insegura(s.property.name.as_str())
+				{
 					self.jschanges.add(rewrite!(
 						s.property.span(),
 						RewriteProperty {
