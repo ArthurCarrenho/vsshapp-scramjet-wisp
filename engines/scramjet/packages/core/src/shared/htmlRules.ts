@@ -139,9 +139,9 @@ export const htmlRules: {
 				value,
 				context,
 				{
-					// for srcdoc origin is the origin of the page that the iframe is on. base and path get dropped
+					// O `srcdoc` tem a origem e a base do documento em que o quadro está.
 					origin: new _URL(meta.origin.origin),
-					base: new _URL(meta.origin.origin),
+					base: meta.base,
 					topFrameName: meta.topFrameName,
 					parentFrameName: meta.parentFrameName,
 					referrerPolicy: meta.referrerPolicy,

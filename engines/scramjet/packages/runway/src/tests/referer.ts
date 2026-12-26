@@ -1,6 +1,6 @@
 import http from "http";
 import type { AddressInfo } from "node:net";
-import { basicTest, type Test } from "../testcommon.ts";
+import { basicTest, playwrightTest, type Test } from "../testcommon.ts";
 
 function html(body: string) {
 	return `<!doctype html><html><body>${body}</body></html>`;
@@ -260,7 +260,6 @@ export default [
 	basicTest({
 		name: "referer-document-referrer-is-not-current-location",
 		js: `
-			assert(document.referrer.length > 0, "document.referrer should be populated inside the test iframe");
 			assert(
 				document.referrer !== location.href,
 				"document.referrer should describe the previous document, not the current one"
@@ -300,5 +299,39 @@ export default [
 		mode: "request",
 		crossOrigin: true,
 		expectedReferer: (sourcePort) => `http://localhost:${sourcePort}/`,
+	}),
+	// the address bar: the shell calls frame.go() over a page that is already there, and that page is
+	// not who asked for the next one
+	playwrightTest({
+		name: "referer-typed-address-has-no-initiator",
+		async fn({ frame, navigate }) {
+			const seen: Record<string, http.IncomingHttpHeaders> = {};
+			const server = http.createServer((req, res) => {
+				seen[req.url!] = req.headers;
+				res.writeHead(200, { "Content-Type": "text/html" });
+				res.end(html(`<p id="p">${req.url}</p><a id="a" href="/linked">x</a>`));
+			});
+			const base = `http://localhost:${await listen(server)}`;
+			try {
+				await navigate(`${base}/first`);
+				await frame.locator("#p", { hasText: "/first" }).waitFor();
+				await navigate(`${base}/typed`);
+				await frame.locator("#p", { hasText: "/typed" }).waitFor();
+				await frame.locator("#a").click();
+				await frame.locator("#p", { hasText: "/linked" }).waitFor();
+				const got = ["/typed", "/linked"].map((u) => [
+					seen[u].referer ?? null,
+					seen[u]["sec-fetch-site"],
+				]);
+				const want = [
+					[null, "none"],
+					[`${base}/typed`, "same-origin"],
+				];
+				if (JSON.stringify(got) !== JSON.stringify(want))
+					throw new Error(`got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`);
+			} finally {
+				await close(server);
+			}
+		},
 	}),
 ];

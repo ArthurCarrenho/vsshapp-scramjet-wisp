@@ -1,5 +1,5 @@
 import { Object_entries, Object_keys, _URL, Error } from "@/shared/snapshot";
-import { consultaDoLocal, unrewriteUrl, URLMeta } from "@rewriters/url";
+import { consultaDoLocal, ehDoMotor, unrewriteUrl, URLMeta } from "@rewriters/url";
 import {
 	ScramjetFetchHandler,
 	ScramjetFetchParsed,
@@ -164,6 +164,21 @@ export function parseRequest(
 		isIframe: params.isIframe === "1",
 		isFakeDataURL: params.fakeDataURL === "1",
 	};
+
+	// Numa navegação o cliente do pedido é o documento que o quadro mostra, e não quem navega. Um
+	// endereço digitado na barra, ou um quadro que o pai leva a outro lugar, sairia com o `Referer`,
+	// o `Sec-Fetch-Site` e os cookies de um pedido da página que estava ali. Quem navega é o
+	// referenciador. Sem um do motor, o cliente vale só quando a origem que o endereço leva é a dele.
+	if (request.mode === "navigate" && request.rawClientUrl) {
+		const doMotor = !!request.rawReferrer && ehDoMotor(new _URL(request.rawReferrer), handler.context);
+		let proprio = false;
+		try {
+			proprio =
+				!!params.initiatorOrigin &&
+				new _URL(unrewriteUrl(request.rawClientUrl, handler.context)).origin === params.initiatorOrigin;
+		} catch {}
+		if (doMotor || !proprio) request.rawClientUrl = undefined;
+	}
 
 	if (request.rawClientUrl) {
 		parsed.clientUrl = new _URL(

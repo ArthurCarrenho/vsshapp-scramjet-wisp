@@ -1,3 +1,4 @@
+import { criadorDe } from "@client/criador";
 import { htmlRules } from "@/shared/htmlRules";
 import {
 	String,
@@ -239,7 +240,8 @@ export default function (client: ScramjetClient, self: typeof window) {
 						return enderecoDoSite(client, descriptor.get.call(this));
 					}
 					// O `content` de um `<meta>` só muda numa CSP, e o do site está no atributo guardado.
-					if (attr === "content" || attr === "allow" || attr === "integrity") {
+					// O do `srcdoc` leva os scripts do motor.
+					if (attr === "content" || attr === "allow" || attr === "integrity" || attr === "srcdoc") {
 						return this.getAttribute(attr) ?? "";
 					}
 
@@ -302,11 +304,15 @@ export default function (client: ScramjetClient, self: typeof window) {
 			client.RawTrap(target, prop, {
 				get(ctx) {
 					const href = desc.get.call(ctx.this);
-					if (!href) return href;
-
-					const url = new URL(client.unrewriteUrl(href));
-
-					return url[prop];
+					// Um elemento sem endereço, ou com um que não se interpreta (`http://`), responde vazio,
+					// e o `protocol` dele é ":".
+					const vazio = prop === "protocol" ? ":" : "";
+					if (!href) return vazio;
+					try {
+						return new _URL(client.unrewriteUrl(href))[prop];
+					} catch {
+						return vazio;
+					}
 				},
 				// vssh fork: o setter nativo mexeria no endereço do motor (o `search` dele leva os
 				// parâmetros do motor). O componente muda no endereço do site, e o `href` inteiro
@@ -347,14 +353,16 @@ export default function (client: ScramjetClient, self: typeof window) {
 						? client.unrewriteUrl(nativo)
 						: nativo;
 			}
+			const criador = !doc || doc === self.document ? criadorDe(client) : null;
+			const semElemento = criador ? (criador.global.document.baseURI as string) : client.urlInterna.href;
 			const base = doc?.querySelector("base[href]") as HTMLBaseElement | null;
 
 			if (base) {
 				const href = base.getAttribute("href") || base.href;
-				if (href) return new URL(href, client.urlInterna.href).href;
+				if (href) return new URL(href, semElemento).href;
 			}
 
-			return client.urlInterna.href;
+			return semElemento;
 		},
 		set() {
 			return false;
@@ -689,7 +697,7 @@ export default function (client: ScramjetClient, self: typeof window) {
 				return ctx.get();
 			}
 			if (client.box.instanceof(ctx.this, "HTMLStyleElement")) {
-				return ctx.get();
+				return unrewriteCss(ctx.get(), client.context);
 			}
 
 			return htmlDoSite(ctx.this as Node, false);
@@ -814,6 +822,8 @@ export default function (client: ScramjetClient, self: typeof window) {
 		["Node.prototype.textContent", "HTMLScriptElement.prototype.textContent"],
 		{
 			set(ctx, value) {
+				if (client.box.instanceof(ctx.this, "Attr")) return void ((ctx.this as unknown as Attr).value = value);
+
 				return ctx.set(
 					comoOriginal(
 						client,
@@ -827,6 +837,8 @@ export default function (client: ScramjetClient, self: typeof window) {
 				);
 			},
 			get(ctx) {
+				if (client.box.instanceof(ctx.this, "Attr")) return (ctx.this as unknown as Attr).value;
+
 				return getTextForElement(textTargetOf(ctx.this), ctx.get());
 			},
 		},

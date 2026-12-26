@@ -44,6 +44,19 @@ export default [
 		`,
 	}),
 	basicTest({
+		// Matomo reads the pathname of "http://" on every page without a referrer.
+		name: "elurls-anchor-components-of-an-invalid-url",
+		js: `
+			const parts = (href) => {
+				const a = document.createElement("a");
+				if (href !== null) a.href = href;
+				return [a.protocol, a.host, a.hostname, a.port, a.pathname, a.search, a.hash, a.origin];
+			};
+			for (const href of ["http://", "https://", "//", "http://[", null])
+				assertDeepEqual(parts(href), [":", "", "", "", "", "", "", ""], String(href));
+		`,
+	}),
+	basicTest({
 		name: "elurls-other-elements",
 		js: `
 			const f = document.createElement("form");

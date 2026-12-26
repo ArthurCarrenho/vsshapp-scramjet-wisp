@@ -1,3 +1,4 @@
+import { criadorDe } from "@client/criador";
 import { ajustarNomesDoIsolamento, esquecerIsolamento, isolamentoDoSite } from "@client/shared/isolamento";
 import {
 	BareCompatibleClient,
@@ -83,6 +84,8 @@ export type ScramjetClientInit = {
 	) => Promise<void>;
 	/** Uma porta nova para o transporte do controller, que vai a um worker que este cliente cria. */
 	portaDoTransporte?: () => MessagePort | null;
+	/** A rota do backend do motor que faz o pedido síncrono de um documento (ver `sincrono.ts`). */
+	enderecoSincrono?: string;
 	shouldBlockMessageEvent?: (ev: MessageEvent) => boolean;
 	hookSubcontext: (self: Self, frame?: HTMLIFrameElement) => ScramjetClient;
 	initHeaders: RawHeaders;
@@ -163,6 +166,20 @@ export type ScramjetModule = {
 	order: number | undefined;
 	default: (client: ScramjetClient, self: GlobalThis) => void;
 };
+
+/**
+ * O nome pelo qual o navegador acha o quadro: o do contexto, que a página troca por `window.name`, e
+ * que uma janela aberta com `window.open(url, nome)` recebe. O atributo guarda o de quando nasceu.
+ */
+function nomeDoQuadro(quadro: any): string {
+	try {
+		const nome = nomeNativo?.call(quadro.contentWindow);
+		if (nome) return nome;
+	} catch {}
+
+	return quadro.name;
+}
+const nomeNativo = Object.getOwnPropertyDescriptor(globalThis, "name")?.get;
 
 function findBox(global: Window, seen: Window[]): SingletonBox | null {
 	if (seen.includes(global)) return null;
@@ -410,6 +427,8 @@ export class ScramjetClient {
 			},
 			get base() {
 				const doSite = client.urlInterna;
+				// Um `about:blank` e um `srcdoc` sem `<base>` resolvem pela base de quem os criou.
+				const semBase = () => (doSite.protocol === "about:" && iswindow && criadorDe(client)?.meta.base) || doSite;
 				if (
 					iswindow &&
 					client.descriptors.get("Node.prototype.baseURI", client.global.document) !==
@@ -423,20 +442,20 @@ export class ScramjetClient {
 					const base = bases.length ? bases[0] : null;
 					if (base) {
 						let url = client.natives.call("Element.prototype.getAttribute", base, "href") as string | null;
-						if (!url) return doSite;
+						if (!url) return semBase();
 						const frag = url.indexOf("#");
 						url = url.substring(0, frag === -1 ? undefined : frag);
-						if (!url) return doSite;
+						if (!url) return semBase();
 						if (baseGuardada && baseGuardada[0] === url && baseGuardada[1] === doSite.origin)
 							return baseGuardada[2];
-						const resolvida = new _URL(url, doSite.origin);
+						const resolvida = new _URL(url, doSite.protocol === "about:" ? semBase() : doSite.origin);
 						baseGuardada = [url, doSite.origin, resolvida];
 
 						return resolvida;
 					}
 				}
 
-				return doSite;
+				return semBase();
 			},
 			// TODO: very bad assumptions made here, window.parent never throws
 			get topFrameName() {
@@ -474,7 +493,7 @@ export class ScramjetClient {
 					// or we're cross-origin and frameElement doesn't exist. that's a TODO because this won't work
 					return null;
 				}
-				if (!frame.name) {
+				if (!nomeDoQuadro(frame)) {
 					// the top frame is scramjet-controlled, but it has no name. this is user error
 					dbg.error(
 						"YOU NEED TO USE `new ScramjetFrame()`! DIRECT IFRAMES WILL NOT WORK"
@@ -483,7 +502,7 @@ export class ScramjetClient {
 					return null;
 				}
 
-				return frame.name;
+				return nomeDoQuadro(frame);
 			},
 			get parentFrameName() {
 				if (!iswindow)
@@ -514,7 +533,7 @@ export class ScramjetClient {
 							return null;
 						}
 
-						if (!frame.name) {
+						if (!nomeDoQuadro(frame)) {
 							// the parent frame is scramjet-controlled, but it has no name. this is user error
 							dbg.error(
 								"YOU NEED TO USE `new ScramjetFrame()`! DIRECT IFRAMES WILL NOT WORK"
@@ -523,7 +542,7 @@ export class ScramjetClient {
 							return null;
 						}
 
-						return frame.name;
+						return nomeDoQuadro(frame);
 					} else {
 						// we're inside an iframe, and the parent is not scramjet-controlled
 						// return our own frame name
@@ -531,7 +550,7 @@ export class ScramjetClient {
 							"window.frameElement",
 							client.global
 						);
-						if (!frame.name) {
+						if (!nomeDoQuadro(frame)) {
 							// the parent frame is not scramjet-controlled, so we can't get a parent frame name
 							dbg.error(
 								"YOU NEED TO USE `new ScramjetFrame()`! DIRECT IFRAMES WILL NOT WORK"
@@ -540,7 +559,7 @@ export class ScramjetClient {
 							return null;
 						}
 
-						return frame.name;
+						return nomeDoQuadro(frame);
 					}
 				} catch {
 					return null;

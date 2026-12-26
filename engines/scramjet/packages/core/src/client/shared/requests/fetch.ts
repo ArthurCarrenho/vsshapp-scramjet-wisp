@@ -1,9 +1,28 @@
 import { ScramjetClient } from "@client/index";
 import { semMarcaDeRede, unrewriteLinkHeader } from "./xmlhttprequest";
-import { String } from "@/shared/snapshot";
+import { _URL, String } from "@/shared/snapshot";
 import { unrewriteBlob } from "@rewriters/url";
 import { enderecoDeConexao } from "@client/csp";
 import { MARCA_DE_REDE } from "@/shared/rede";
+
+/**
+ * O `referrer` que o site pede vale contra o endereço do site, e um de outra origem vira o da página,
+ * como no Chrome. O nativo o compararia com a origem do motor.
+ */
+function comReferenciador(client: ScramjetClient, init: any) {
+	// Um `Request` serve de `init`, e o `referrer` dele já é o do motor.
+	if (!init || typeof init !== "object" || !Object.hasOwn(init, "referrer")) return init;
+	if (typeof init.referrer !== "string") return init;
+	if (init.referrer === "" || init.referrer === "about:client") return init;
+	let url: URL;
+	try {
+		url = new _URL(init.referrer, client.meta.base);
+	} catch {
+		return init;
+	}
+
+	return { ...init, referrer: url.origin === client.url.origin ? client.rewriteUrl(url.href) : "about:client" };
+}
 
 /**
  * Capture the page's intended `init.mode` / `init.credentials` and forward
@@ -58,6 +77,7 @@ function blobRevogado(blob: string): string {
 export default function (client: ScramjetClient) {
 	client.Proxy("fetch", {
 		apply(ctx) {
+			if (ctx.args.length > 1) ctx.args[1] = comReferenciador(client, ctx.args[1]);
 			if (client.box.instanceof(ctx.args[0], "Request")) return;
 			if (ehUrlDeDados(ctx.args[0])) return;
 			const blob = blobNativo(client, ctx.args[0]);
@@ -78,6 +98,7 @@ export default function (client: ScramjetClient) {
 
 	client.Proxy("Request", {
 		construct(ctx) {
+			if (ctx.args.length > 1) ctx.args[1] = comReferenciador(client, ctx.args[1]);
 			if (client.box.instanceof(ctx.args[0], "Request")) return;
 			if (ehUrlDeDados(ctx.args[0])) return;
 			const blob = blobNativo(client, ctx.args[0]);
@@ -93,6 +114,23 @@ export default function (client: ScramjetClient) {
 					rewriteUrlOptionsForFetch(ctx.args[1] as RequestInit | undefined)
 				)
 			);
+		},
+	});
+
+	client.Trap("Request.prototype.referrer", {
+		get(ctx) {
+			const referrer = ctx.get() as string;
+
+			return referrer.startsWith(client.context.prefix.href) ? client.unrewriteUrl(referrer) : referrer;
+		},
+	});
+
+	// O `Location` que a resposta leva é o endereço do site, resolvido pela base da página.
+	client.Proxy("Response.redirect", {
+		apply(ctx) {
+			try {
+				ctx.args[0] = new _URL(String(ctx.args[0]), client.meta.base).href;
+			} catch {}
 		},
 	});
 

@@ -159,7 +159,7 @@ function doUnrewrite(
 
 	let end = i;
 	while (end < rewrites.length) {
-		if (getEnd(rewrites[end]) < fnEnd) end++;
+		if (getEnd(rewrites[end]) <= fnEnd) end++;
 		else break;
 	}
 	const fnrewrites = rewrites.slice(i, end);

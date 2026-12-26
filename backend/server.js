@@ -20,6 +20,7 @@ import { server as wisp, logging } from '@mercuryworkshop/wisp-js/server';
 import { aplicarPolitica, nivelDoPedido } from './rede.js';
 import { criarSocketTcp } from './tcp.js';
 import { instalarMotivos } from './motivos.js';
+import { atenderSincrono } from './sincrono.js';
 import { conferirVersoes, resumirVersoes, conferirMotor, resumirMotor, hashDoMotor } from './versoes.js';
 
 // O runtime de backend que o portal instala em `/opt/vssh/sdk/node` e que o `vssh-app-run` expõe
@@ -258,6 +259,24 @@ function responderVersao(res) {
 const server = createServer((req, res) => {
   if (req.url.split('?')[0] === '/versao') {
     responderVersao(res);
+    return;
+  }
+  // O pedido síncrono de uma página sai para a rede por aqui, e passa pelo mesmo portão de token e
+  // pela mesma régua de destinos de uma conexão wisp.
+  if (req.url.split('?')[0] === '/sincrono') {
+    if (TOKEN && req.headers['x-vssh-app-token'] !== TOKEN) {
+      res.writeHead(403).end();
+      return;
+    }
+    atenderSincrono(req, res, {
+      nivel: nivelDoPedido(req.headers),
+      resolver: (hostname) => wisp.options.dns_method(hostname),
+      aoFalhar: (codigo) => log('sincrono-falhou', { codigo }),
+    }).catch((err) => {
+      log('pedido-falhou', { url: '/sincrono', message: err?.message });
+      if (!res.headersSent) res.writeHead(500);
+      res.end();
+    });
     return;
   }
   tryServeStatic(req, res).then(served => {

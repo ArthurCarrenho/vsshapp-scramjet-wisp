@@ -1,146 +1,121 @@
-import { memoriaCompartilhada } from "@client/shared/isolamento";
-import { getFlag, ScramjetContext } from "@/shared";
-import { rewriteUrl, unrewriteUrl, URLMeta } from "@rewriters/url";
+import { ScramjetContext } from "@/shared";
+import { iswindow } from "@client/entry";
+import { _URL } from "@/shared/snapshot";
+import { unrewriteUrl } from "@rewriters/url";
+import { excecaoDoNavegador } from "@client/shared/excecao";
+import {
+	cabecalho,
+	cabecalhosEmTexto,
+	entregar,
+	guardarCabecalho,
+	pedirSincrono,
+	type RespostaSincrona,
+} from "./sincrono";
 import { ScramjetClient } from "@client/index";
 import { blobNativo, ehUrlDeDados } from "./fetch";
 import { enderecoDeConexao } from "@client/csp";
 import { MARCA_DE_REDE } from "@/shared/rede";
 
 export default function (client: ScramjetClient, self: Self) {
-	let worker;
-	// if (self.Worker && flagEnabled("syncxhr", client.url)) {
-	// 	worker = client.natives.construct("Worker", config.files.sync);
-	// }
 	// vssh fork: o que o motor guarda de um pedido fica fora dele. Uma chave no próprio objeto
 	// apareceria em `Object.getOwnPropertySymbols(xhr)`, que num Chrome é vazio.
-	const argsDe = new WeakMap<object, any[]>();
-	const cabecalhosDe = new WeakMap<object, Record<string, string>>();
+	//
+	// O pedido síncrono de um documento sai por outro caminho (ver `sincrono.ts`), e só ele se guarda.
+	const sincronos = new WeakMap<object, { metodo: string; url: string; cabecalhos: [string, string][] }>();
+	const respostas = new WeakMap<object, RespostaSincrona>();
 
 	client.Proxy("XMLHttpRequest.prototype.open", {
 		apply(ctx) {
-			if (ctx.args[1] && !ehUrlDeDados(ctx.args[1]))
+			const pedida = ctx.args[1];
+			let peloMotor = false;
+			if (pedida && !ehUrlDeDados(pedida)) {
+				const blob = blobNativo(client, pedida);
 				ctx.args[1] =
-					blobNativo(client, ctx.args[1]) ??
-					enderecoDeConexao(client, String(ctx.args[1]), () => client.rewriteUrl(ctx.args[1]));
+					blob ??
+					enderecoDeConexao(client, String(pedida), () => {
+						peloMotor = true;
+
+						return client.rewriteUrl(pedida);
+					});
+			}
 			if (ctx.args[2] === undefined) ctx.args[2] = true;
-			argsDe.set(ctx.this, ctx.args);
+			sincronos.delete(ctx.this);
+			respostas.delete(ctx.this);
+			if (!iswindow || !peloMotor || ctx.args[2]) return;
+			ctx.call();
+			try {
+				sincronos.set(ctx.this, {
+					metodo: String(ctx.args[0]),
+					url: new _URL(String(pedida), client.meta.base).href,
+					cabecalhos: [],
+				});
+			} catch {}
 		},
 	});
 
 	client.Proxy("XMLHttpRequest.prototype.setRequestHeader", {
 		apply(ctx) {
-			let headers = cabecalhosDe.get(ctx.this);
-			if (!headers) cabecalhosDe.set(ctx.this, (headers = {}));
-			headers[ctx.args[0]] = ctx.args[1];
+			const pedido = sincronos.get(ctx.this);
+			if (!pedido) return;
+			ctx.call();
+			guardarCabecalho(pedido.cabecalhos, String(ctx.args[0]), String(ctx.args[1]).trim());
 		},
 	});
 
 	client.Proxy("XMLHttpRequest.prototype.send", {
 		apply(ctx) {
-			const args = argsDe.get(ctx.this);
-			if (!args || args[2]) return;
-			// Um `data:` síncrono não sai para a rede: o navegador responde, ou o `connect-src` recusa.
-			if (ehUrlDeDados(args[1])) return;
-
-			if (!client.getFlag("syncxhr")) {
-				console.warn("ignoring request - sync xhr disabled in flags");
-
-				return ctx.return(undefined);
+			const pedido = sincronos.get(ctx.this);
+			if (!pedido || !client.init.enderecoSincrono) return;
+			sincronos.delete(ctx.this);
+			const resposta = pedirSincrono(client, {
+				...pedido,
+				corpo: ctx.args[0],
+				credenciais: client.descriptors.get("XMLHttpRequest.prototype.withCredentials", ctx.this),
+			});
+			if (resposta) respostas.set(ctx.this, resposta);
+			ctx.args.length = 0;
+			try {
+				entregar(client, ctx.this, resposta, () => ctx.call());
+			} catch (erro) {
+				if (resposta) throw erro;
+				throw excecaoDoNavegador(
+					client,
+					`Failed to execute 'send' on 'XMLHttpRequest': Failed to load '${pedido.url}'.`,
+					"NetworkError",
+				);
 			}
+		},
+	});
 
-			// it's a sync request
-			// sync xhr to service worker is not supported
-			// there's a nice way of polyfilling this though, we can spin on an atomic using sharedarraybuffer. this will maintain the sync behavior
+	client.Trap("XMLHttpRequest.prototype.status", {
+		get(ctx) {
+			const status = ctx.get() as number;
 
-			//@ts-ignore
-			const sab = new (memoriaCompartilhada(client.global) as any)(1024, { maxByteLength: 2147483647 });
-			const view = new DataView(sab);
+			return status ? (respostas.get(ctx.this)?.status ?? status) : status;
+		},
+	});
+	client.Trap("XMLHttpRequest.prototype.statusText", {
+		get(ctx) {
+			const texto = ctx.get() as string;
 
-			client.natives.call("Worker.prototype.postMessage", worker, {
-				sab,
-				args,
-				headers: cabecalhosDe.get(ctx.this),
-				body: ctx.args[0],
-			});
-
-			const now = performance.now();
-			while (view.getUint8(0) === 0) {
-				if (performance.now() - now > 1000) {
-					throw new Error("xhr timeout");
-				}
-				/* spin */
-			}
-
-			const status = view.getUint16(1);
-			const headersLength = view.getUint32(3);
-
-			const headersab = new Uint8Array(headersLength);
-			headersab.set(new Uint8Array(sab.slice(7, 7 + headersLength)));
-			const headers = new TextDecoder().decode(headersab);
-
-			const bodyLength = view.getUint32(7 + headersLength);
-			const bodyab = new Uint8Array(bodyLength);
-			bodyab.set(
-				new Uint8Array(
-					sab.slice(11 + headersLength, 11 + headersLength + bodyLength)
-				)
-			);
-			const body = new TextDecoder().decode(bodyab);
-
-			// these should be using proxies to not leak scram strings but who cares
-			client.RawTrap(ctx.this, "status", {
-				get() {
-					return status;
-				},
-			});
-			client.RawTrap(ctx.this, "responseText", {
-				get() {
-					return body;
-				},
-			});
-			client.RawTrap(ctx.this, "response", {
-				get() {
-					if (ctx.this.responseType === "arraybuffer") return bodyab.buffer;
-
-					return body;
-				},
-			});
-			client.RawTrap(ctx.this, "responseXML", {
-				get() {
-					const parser = new DOMParser();
-
-					return parser.parseFromString(body, "text/xml");
-				},
-			});
-			client.RawTrap(ctx.this, "getAllResponseHeaders", {
-				get() {
-					return () => headers;
-				},
-			});
-			client.RawTrap(ctx.this, "getResponseHeader", {
-				get() {
-					return (header: string) => {
-						const re = new RegExp(`^${header}: (.*)$`, "m");
-						const match = re.exec(headers);
-
-						return match ? match[1] : null;
-					};
-				},
-			});
-
-			ctx.return(undefined);
+			return texto ? (respostas.get(ctx.this)?.texto ?? texto) : texto;
 		},
 	});
 
 	client.Trap("XMLHttpRequest.prototype.responseURL", {
 		get(ctx) {
-			return client.unrewriteUrl(ctx.get() as string);
+			const url = ctx.get() as string;
+			const resposta = url && respostas.get(ctx.this);
+
+			return resposta ? resposta.url : client.unrewriteUrl(url);
 		},
 	});
 
 	client.Proxy("XMLHttpRequest.prototype.getAllResponseHeaders", {
 		apply(ctx) {
 			const headerstring = ctx.fn.call(ctx.this) as string;
+			const resposta = headerstring && respostas.get(ctx.this);
+			if (resposta) return ctx.return(cabecalhosEmTexto(resposta));
 			if (!headerstring) return headerstring;
 			const headers = headerstring.split("\r\n");
 
@@ -163,6 +138,8 @@ export default function (client: ScramjetClient, self: Self) {
 	client.Proxy("XMLHttpRequest.prototype.getResponseHeader", {
 		apply(ctx) {
 			const header = ctx.fn.call(ctx.this, ctx.args[0]) as string | null;
+			const resposta = respostas.get(ctx.this);
+			if (resposta) return ctx.return(cabecalho(resposta, String(ctx.args[0])));
 			if (!header) return header;
 			// same as setAttribute: the header name is stringified by the platform, so it may
 			// arrive as a non-string and .toLowerCase() would throw

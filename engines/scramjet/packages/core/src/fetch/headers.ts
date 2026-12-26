@@ -3,6 +3,7 @@ import {
 	rewriteUrl,
 	ScramjetContext,
 	ScramjetHeaders,
+	ehDoMotor,
 	unrewriteUrl,
 	URLMeta,
 } from "@/shared";
@@ -387,13 +388,13 @@ export function rewriteRequestHeaders(
 				(request.rawReferrer ? new _URL(request.rawReferrer) : undefined);
 	const originUrl =
 		rawOriginUrl &&
-		rawOriginUrl.pathname.startsWith(handler.context.prefix.pathname)
+		ehDoMotor(rawOriginUrl, handler.context)
 			? new _URL(unrewriteUrl(rawOriginUrl, handler.context))
 			: rawOriginUrl;
 
 	if (
 		rawOriginUrl &&
-		rawOriginUrl.pathname.startsWith(handler.context.prefix.pathname)
+		ehDoMotor(rawOriginUrl, handler.context)
 	) {
 		// vssh fork: `Origin` como o Fetch o manda (https://fetch.spec.whatwg.org/#append-a-request-origin-header):
 		// num pedido CORS a outra origem e num método que não é GET nem HEAD. Uma imagem, um
@@ -792,7 +793,7 @@ function resolveFetchInitiatorUrl(
 		request.rawClientUrl,
 		request.rawReferrer ? new _URL(request.rawReferrer) : undefined,
 	]) {
-		if (candidate?.pathname.startsWith(handler.context.prefix.pathname))
+		if (candidate && ehDoMotor(candidate, handler.context))
 			return new _URL(unrewriteUrl(candidate, handler.context));
 	}
 	// The candidate URL is outside scramjet's logical space (e.g. the runway

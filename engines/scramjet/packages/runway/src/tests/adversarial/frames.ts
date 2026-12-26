@@ -201,4 +201,48 @@ export default [
 			assert(f.sandbox.contains("allow-forms"), "token list is mutable");
 		`,
 	}),
+	basicTest({
+		name: "frames-blank-and-srcdoc-inherit-from-the-creator",
+		js: `
+			const b = document.createElement("iframe");
+			document.body.appendChild(b);
+			const d = b.contentDocument;
+			d.body.innerHTML = '<img src="i.png"><a href="b?c#d">x</a>';
+			assertEqual(d.baseURI, document.baseURI, "blank baseURI");
+			assertEqual(d.referrer, location.href, "blank referrer");
+			assertEqual(d.domain, document.domain, "blank domain");
+			assertEqual(d.images[0].src, new URL("i.png", location.href).href, "relative address in a blank frame");
+			assertEqual(new b.contentWindow.Request("/r").url, location.origin + "/r", "Request in a blank frame");
+
+			const f = document.createElement("iframe");
+			const TAG = "scr" + "ipt";
+			const html = '<img src="i.png"><' + TAG + '>window.z = [document.baseURI, document.referrer, document.domain, document.images[0].src]</' + TAG + '>';
+			f.srcdoc = html;
+			document.body.appendChild(f);
+			await new Promise((r) => { f.onload = r; });
+			assertEqual(f.srcdoc, html, "srcdoc property");
+			assertDeepEqual([...f.contentWindow.z],
+				[document.baseURI, location.origin + "/", document.domain, new URL("i.png", document.baseURI).href], "inside the srcdoc");
+		`,
+	}),
+	basicTest({
+		name: "frames-opened-window-talks-to-its-opener",
+		js: `
+			const w = window.open("", "aberta");
+			assert(w, "window.open returned a window");
+			assertEqual(w.location.href, "about:blank", "blank location");
+			assert(w.opener === window, "opener is the page");
+			assert(window.open("", "aberta") === w, "the same name is the same window");
+			const chegou = new Promise((r) => addEventListener("message", r, { once: true }));
+			const TAG = "scr" + "ipt";
+			w.document.write("<p id=a>oi</p><" + TAG + ">opener.postMessage([opener.location.href], '*')</" + TAG + ">");
+			const e = await chegou;
+			assertDeepEqual([...e.data], [location.href], "the window reads its opener");
+			assert(e.source === w, "source is what window.open returned");
+			assertEqual(e.origin, location.origin, "message origin");
+			assertEqual(w.document.getElementById("a").textContent, "oi", "the opener reads the window");
+			assertEqual(w.getComputedStyle(w.document.body).display, "block", "a native method called on the window");
+			w.close();
+		`,
+	}),
 ];
