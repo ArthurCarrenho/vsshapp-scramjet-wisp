@@ -431,7 +431,7 @@ var libcurl = function() {
       Module["asm"] = exports2;
       wasmMemory = Module["asm"]["_"];
       updateGlobalBufferAndViews(wasmMemory.buffer);
-      wasmTable = Module["asm"]["Ha"];
+      wasmTable = Module["asm"]["Ka"];
       addOnInit(Module["asm"]["$"]);
       removeRunDependency("wasm-instantiate");
     }
@@ -4274,92 +4274,101 @@ var libcurl = function() {
   var _session_add_request = Module["_session_add_request"] = function() {
     return (_session_add_request = Module["_session_add_request"] = Module["asm"]["oa"]).apply(null, arguments);
   };
+  var _session_get_timeout = Module["_session_get_timeout"] = function() {
+    return (_session_get_timeout = Module["_session_get_timeout"] = Module["asm"]["pa"]).apply(null, arguments);
+  };
   var _session_get_active = Module["_session_get_active"] = function() {
-    return (_session_get_active = Module["_session_get_active"] = Module["asm"]["pa"]).apply(null, arguments);
+    return (_session_get_active = Module["_session_get_active"] = Module["asm"]["qa"]).apply(null, arguments);
   };
   var _session_remove_request = Module["_session_remove_request"] = function() {
-    return (_session_remove_request = Module["_session_remove_request"] = Module["asm"]["qa"]).apply(null, arguments);
+    return (_session_remove_request = Module["_session_remove_request"] = Module["asm"]["ra"]).apply(null, arguments);
   };
   var _session_cleanup = Module["_session_cleanup"] = function() {
-    return (_session_cleanup = Module["_session_cleanup"] = Module["asm"]["ra"]).apply(null, arguments);
+    return (_session_cleanup = Module["_session_cleanup"] = Module["asm"]["sa"]).apply(null, arguments);
   };
   var _recv_from_socket = Module["_recv_from_socket"] = function() {
-    return (_recv_from_socket = Module["_recv_from_socket"] = Module["asm"]["sa"]).apply(null, arguments);
+    return (_recv_from_socket = Module["_recv_from_socket"] = Module["asm"]["ta"]).apply(null, arguments);
   };
   var _send_to_socket = Module["_send_to_socket"] = function() {
-    return (_send_to_socket = Module["_send_to_socket"] = Module["asm"]["ta"]).apply(null, arguments);
+    return (_send_to_socket = Module["_send_to_socket"] = Module["asm"]["ua"]).apply(null, arguments);
   };
   var _tls_socket_set_options = Module["_tls_socket_set_options"] = function() {
-    return (_tls_socket_set_options = Module["_tls_socket_set_options"] = Module["asm"]["ua"]).apply(null, arguments);
+    return (_tls_socket_set_options = Module["_tls_socket_set_options"] = Module["asm"]["va"]).apply(null, arguments);
   };
   var _get_version = Module["_get_version"] = function() {
-    return (_get_version = Module["_get_version"] = Module["asm"]["va"]).apply(null, arguments);
+    return (_get_version = Module["_get_version"] = Module["asm"]["wa"]).apply(null, arguments);
   };
   var _get_error_str = Module["_get_error_str"] = function() {
-    return (_get_error_str = Module["_get_error_str"] = Module["asm"]["wa"]).apply(null, arguments);
+    return (_get_error_str = Module["_get_error_str"] = Module["asm"]["xa"]).apply(null, arguments);
   };
   var _recv_from_websocket = Module["_recv_from_websocket"] = function() {
-    return (_recv_from_websocket = Module["_recv_from_websocket"] = Module["asm"]["xa"]).apply(null, arguments);
+    return (_recv_from_websocket = Module["_recv_from_websocket"] = Module["asm"]["ya"]).apply(null, arguments);
   };
   var _send_to_websocket = Module["_send_to_websocket"] = function() {
-    return (_send_to_websocket = Module["_send_to_websocket"] = Module["asm"]["ya"]).apply(null, arguments);
+    return (_send_to_websocket = Module["_send_to_websocket"] = Module["asm"]["za"]).apply(null, arguments);
   };
-  var _close_websocket = Module["_close_websocket"] = function() {
-    return (_close_websocket = Module["_close_websocket"] = Module["asm"]["za"]).apply(null, arguments);
+  var _get_websocket_sent = Module["_get_websocket_sent"] = function() {
+    return (_get_websocket_sent = Module["_get_websocket_sent"] = Module["asm"]["Aa"]).apply(null, arguments);
+  };
+  var _get_websocket_protocol = Module["_get_websocket_protocol"] = function() {
+    return (_get_websocket_protocol = Module["_get_websocket_protocol"] = Module["asm"]["Ba"]).apply(null, arguments);
   };
   var _websocket_set_options = Module["_websocket_set_options"] = function() {
-    return (_websocket_set_options = Module["_websocket_set_options"] = Module["asm"]["Aa"]).apply(null, arguments);
+    return (_websocket_set_options = Module["_websocket_set_options"] = Module["asm"]["Ca"]).apply(null, arguments);
   };
   var _get_result_size = Module["_get_result_size"] = function() {
-    return (_get_result_size = Module["_get_result_size"] = Module["asm"]["Ba"]).apply(null, arguments);
+    return (_get_result_size = Module["_get_result_size"] = Module["asm"]["Da"]).apply(null, arguments);
   };
   var _get_result_buffer = Module["_get_result_buffer"] = function() {
-    return (_get_result_buffer = Module["_get_result_buffer"] = Module["asm"]["Ca"]).apply(null, arguments);
+    return (_get_result_buffer = Module["_get_result_buffer"] = Module["asm"]["Ea"]).apply(null, arguments);
   };
   var _get_result_code = Module["_get_result_code"] = function() {
-    return (_get_result_code = Module["_get_result_code"] = Module["asm"]["Da"]).apply(null, arguments);
+    return (_get_result_code = Module["_get_result_code"] = Module["asm"]["Fa"]).apply(null, arguments);
   };
   var _get_result_closed = Module["_get_result_closed"] = function() {
-    return (_get_result_closed = Module["_get_result_closed"] = Module["asm"]["Ea"]).apply(null, arguments);
+    return (_get_result_closed = Module["_get_result_closed"] = Module["asm"]["Ga"]).apply(null, arguments);
   };
   var _get_result_bytes_left = Module["_get_result_bytes_left"] = function() {
-    return (_get_result_bytes_left = Module["_get_result_bytes_left"] = Module["asm"]["Fa"]).apply(null, arguments);
+    return (_get_result_bytes_left = Module["_get_result_bytes_left"] = Module["asm"]["Ha"]).apply(null, arguments);
   };
   var _get_result_is_text = Module["_get_result_is_text"] = function() {
-    return (_get_result_is_text = Module["_get_result_is_text"] = Module["asm"]["Ga"]).apply(null, arguments);
+    return (_get_result_is_text = Module["_get_result_is_text"] = Module["asm"]["Ia"]).apply(null, arguments);
+  };
+  var _get_result_flags = Module["_get_result_flags"] = function() {
+    return (_get_result_flags = Module["_get_result_flags"] = Module["asm"]["Ja"]).apply(null, arguments);
   };
   var ___errno_location = Module["___errno_location"] = function() {
-    return (___errno_location = Module["___errno_location"] = Module["asm"]["Ia"]).apply(null, arguments);
+    return (___errno_location = Module["___errno_location"] = Module["asm"]["La"]).apply(null, arguments);
   };
   var _htons = Module["_htons"] = function() {
-    return (_htons = Module["_htons"] = Module["asm"]["Ja"]).apply(null, arguments);
+    return (_htons = Module["_htons"] = Module["asm"]["Ma"]).apply(null, arguments);
   };
   var _ntohs = Module["_ntohs"] = function() {
-    return (_ntohs = Module["_ntohs"] = Module["asm"]["Ka"]).apply(null, arguments);
+    return (_ntohs = Module["_ntohs"] = Module["asm"]["Na"]).apply(null, arguments);
   };
   var _htonl = Module["_htonl"] = function() {
-    return (_htonl = Module["_htonl"] = Module["asm"]["La"]).apply(null, arguments);
+    return (_htonl = Module["_htonl"] = Module["asm"]["Oa"]).apply(null, arguments);
   };
   var _raise = Module["_raise"] = function() {
-    return (_raise = Module["_raise"] = Module["asm"]["Ma"]).apply(null, arguments);
+    return (_raise = Module["_raise"] = Module["asm"]["Pa"]).apply(null, arguments);
   };
   var _setThrew = Module["_setThrew"] = function() {
-    return (_setThrew = Module["_setThrew"] = Module["asm"]["Na"]).apply(null, arguments);
+    return (_setThrew = Module["_setThrew"] = Module["asm"]["Qa"]).apply(null, arguments);
   };
   var stackSave = Module["stackSave"] = function() {
-    return (stackSave = Module["stackSave"] = Module["asm"]["Oa"]).apply(null, arguments);
+    return (stackSave = Module["stackSave"] = Module["asm"]["Ra"]).apply(null, arguments);
   };
   var stackRestore = Module["stackRestore"] = function() {
-    return (stackRestore = Module["stackRestore"] = Module["asm"]["Pa"]).apply(null, arguments);
+    return (stackRestore = Module["stackRestore"] = Module["asm"]["Sa"]).apply(null, arguments);
   };
   var stackAlloc = Module["stackAlloc"] = function() {
-    return (stackAlloc = Module["stackAlloc"] = Module["asm"]["Qa"]).apply(null, arguments);
+    return (stackAlloc = Module["stackAlloc"] = Module["asm"]["Ta"]).apply(null, arguments);
   };
   var dynCall_iiiiiijiii = Module["dynCall_iiiiiijiii"] = function() {
-    return (dynCall_iiiiiijiii = Module["dynCall_iiiiiijiii"] = Module["asm"]["Ra"]).apply(null, arguments);
+    return (dynCall_iiiiiijiii = Module["dynCall_iiiiiijiii"] = Module["asm"]["Ua"]).apply(null, arguments);
   };
   var dynCall_jiii = Module["dynCall_jiii"] = function() {
-    return (dynCall_jiii = Module["dynCall_jiii"] = Module["asm"]["Sa"]).apply(null, arguments);
+    return (dynCall_jiii = Module["dynCall_jiii"] = Module["asm"]["Va"]).apply(null, arguments);
   };
   function invoke_viii(index, a1, a2, a3) {
     var sp = stackSave();
@@ -4711,15 +4720,18 @@ var libcurl = function() {
         let msg_event = new MessageEvent("message", { data });
         this.onmessage(msg_event);
         this.dispatchEvent(msg_event);
+        acordar_o_curl();
       });
       this.stream.addEventListener("close", (event) => {
         let close_event = new CloseEvent("close", { code: event.code });
         this.onclose(close_event);
         this.dispatchEvent(close_event);
+        acordar_o_curl();
       });
       let open_event = new Event("open");
       this.onopen(open_event);
       this.dispatchEvent(open_event);
+      acordar_o_curl();
     }
     send(data) {
       let data_array;
@@ -4962,6 +4974,24 @@ Several C libraries are used, and their licenses are listed below:
 - brotli: MIT License (https://github.com/google/brotli/blob/master/LICENSE)
 - nghttp2: MIT License (https://github.com/nghttp2/nghttp2/blob/master/COPYING)
 `;
+  const rodadas_do_curl = /* @__PURE__ */ new Set();
+  let aviso_do_curl = null;
+  let aviso_pendente = false;
+  function acordar_o_curl() {
+    if (aviso_pendente || !rodadas_do_curl.size) return;
+    if (!aviso_do_curl) {
+      aviso_do_curl = new MessageChannel();
+      aviso_do_curl.port1.onmessage = () => {
+        aviso_pendente = false;
+        for (let rodada of [...rodadas_do_curl]) rodada();
+      };
+    }
+    aviso_pendente = true;
+    aviso_do_curl.port2.postMessage(null);
+  }
+  function teto_da_rodada() {
+    return api.transport === "wisp" ? 100 : 0;
+  }
   class CurlSession {
     constructor(options = {}) {
       check_loaded(true);
@@ -5055,24 +5085,38 @@ Several C libraries are used, and their licenses are listed below:
       if (this.event_loop) {
         return;
       }
-      this.event_loop = setInterval(() => {
-        this.event_loop_func();
-      }, 0);
+      this.rodada ??= () => this.event_loop_func();
+      rodadas_do_curl.add(this.rodada);
+      this.agendar_rodada();
+    }
+    agendar_rodada() {
+      let espera = _session_get_timeout(this.session_ptr);
+      let teto = teto_da_rodada();
+      this.event_loop = setTimeout(this.rodada, espera < 0 ? teto : Math.min(espera, teto));
     }
     event_loop_func() {
+      clearTimeout(this.event_loop);
+      if (!this.session_ptr) return this.parar_rodadas();
       let libcurl_active = _session_get_active(this.session_ptr);
       if (libcurl_active || this.active_requests) {
         _session_perform(this.session_ptr);
+        if (this.session_ptr) this.agendar_rodada();
+        else this.parar_rodadas();
       } else {
-        clearInterval(this.event_loop);
-        this.event_loop = null;
+        this.parar_rodadas();
       }
+    }
+    parar_rodadas() {
+      clearTimeout(this.event_loop);
+      this.event_loop = null;
+      rodadas_do_curl.delete(this.rodada);
     }
     close_now() {
       this.requests_closed = new Set(this.requests_list);
       for (let request_ptr of [...this.requests_list]) {
         this.remove_request_now(request_ptr);
       }
+      this.parar_rodadas();
       _session_cleanup(this.session_ptr);
       this.session_ptr = null;
       Module.removeFunction(this.end_callback_ptr);
@@ -5316,9 +5360,14 @@ Several C libraries are used, and their licenses are listed below:
       if (body && !params.headers["Content-Type"]) {
         params.headers["Content-Type"] = request_obj.headers.get("Content-Type") || "";
       }
+      if (!body && /^(POST|PUT)$/i.test(params.method || "")) {
+        params.headers["Content-Length"] = "0";
+      }
       return body;
     }
   }
+  const ws_flags = { TEXT: 1, BINARY: 2, CONT: 4, CLOSE: 8, PING: 16, PONG: 64 };
+  const PRAZO_DO_FECHAMENTO = 3e3;
   class CurlWebSocket extends CurlSession {
     constructor(url, protocols = [], options = {}) {
       if (!url.startsWith("wss://") && !url.startsWith("ws://")) {
@@ -5337,15 +5386,21 @@ Several C libraries are used, and their licenses are listed below:
       this.onclose = () => {
       };
       this.connected = false;
-      this.recv_loop = null;
+      this.ended = false;
+      this.closing = null;
+      this.recv_timer = null;
+      this.recv_round = null;
       this.http_handle = null;
       this.recv_buffer = [];
+      this.close_payload = [];
+      this.send_queue = [];
+      this.protocol = "";
       try {
         check_proxy(this.options.proxy);
         this.set_connections(1, 0);
         this.connect();
       } catch (e) {
-        this.cleanup(true);
+        this.end(1006, "", true);
         throw e;
       }
     }
@@ -5355,23 +5410,26 @@ Several C libraries are used, and their licenses are listed below:
       let headers_callback = () => {
       };
       let finish_callback = (error) => {
+        if (this.ended) return;
         if (error === 0) {
           this.connected = true;
-          this.recv_loop = setInterval(() => {
-            let data = this.recv();
-            if (data !== null) this.onmessage(data);
-          }, 0);
+          let protocol_ptr = _get_websocket_protocol(this.http_handle);
+          this.protocol = protocol_ptr ? UTF8ToString(protocol_ptr) : "";
+          this.recv_round = () => this.drain();
+          rodadas_do_curl.add(this.recv_round);
           this.onopen();
+          acordar_o_curl();
         } else {
-          this.cleanup(error);
+          error_msg(`Websocket "${this.url}" encountered error code ${error}: ${get_error_str(error)}`);
+          this.end(1006, "", true);
         }
       };
       let request_options = {
         headers: this.options.headers || {}
       };
-      if (this.protocols) {
-        if (typeof this.protocols === "string")
-          this.protocols = [this.protocols];
+      if (typeof this.protocols === "string")
+        this.protocols = [this.protocols];
+      if (this.protocols && this.protocols.length) {
         request_options.headers["Sec-Websocket-Protocol"] = this.protocols.join(", ");
       }
       if (this.options.verbose) {
@@ -5391,64 +5449,114 @@ Several C libraries are used, and their licenses are listed below:
       }
       this.start_request(this.http_handle);
     }
+    //vssh fork: lê tudo o que já chegou. Um quadro por volta deixaria uma rajada de mensagens na fila,
+    //e a leitura só volta quando a rede avisa.
+    drain() {
+      clearTimeout(this.recv_timer);
+      while (!this.ended && this.recv()) {
+      }
+      if (this.ended) return;
+      this.flush();
+      this.recv_timer = setTimeout(this.recv_round, teto_da_rodada());
+    }
+    //lê um pedaço de quadro, e diz se vale ler outro
     recv() {
       let buffer_size = 64 * 1024;
       let result_ptr = _recv_from_websocket(this.http_handle, buffer_size);
       let data_ptr = _get_result_buffer(result_ptr);
       let result_code = _get_result_code(result_ptr);
-      let result_closed = _get_result_closed(result_ptr);
-      let returned_data = null;
-      if (result_code === 0 && !result_closed) {
-        let data_size = _get_result_size(result_ptr);
-        let data_heap = Module.HEAPU8.subarray(data_ptr, data_ptr + data_size);
-        let data = new Uint8Array(data_heap);
-        this.recv_buffer.push(data);
-        if (data_size !== buffer_size && !_get_result_bytes_left(result_ptr)) {
-          let full_data = merge_arrays(this.recv_buffer);
-          let is_text = _get_result_is_text(result_ptr);
-          this.recv_buffer = [];
-          if (is_text) {
-            returned_data = new TextDecoder().decode(full_data);
-          } else {
-            returned_data = full_data;
-          }
-        }
-      } else if (result_code === 0 && result_closed) {
-        this.cleanup();
-      } else if (result_code !== 81) {
-        this.cleanup(result_code);
+      let flags = _get_result_flags(result_ptr);
+      let bytes_left = _get_result_bytes_left(result_ptr);
+      let data = null;
+      if (result_code === 0) {
+        data = Module.HEAPU8.slice(data_ptr, data_ptr + _get_result_size(result_ptr));
       }
       _free(data_ptr);
       _free(result_ptr);
-      return returned_data;
-    }
-    cleanup(error = 0) {
-      if (!this.connected)
-        return;
-      if (this.recv_loop)
-        clearInterval(this.recv_loop);
-      super.close();
-      this.connected = false;
-      if (error) {
-        error_msg(`Websocket "${this.url}" encountered error code ${error}: ${get_error_str(error)}`);
-        this.onerror(error);
-      } else {
-        this.onclose();
+      if (result_code === 81) return false;
+      if (result_code !== 0) {
+        if (this.closing) this.end(this.closing.code, this.closing.reason);
+        else {
+          error_msg(`Websocket "${this.url}" encountered error code ${result_code}: ${get_error_str(result_code)}`);
+          this.end(1006, "", true);
+        }
+        return false;
       }
+      if (flags & ws_flags.CLOSE) {
+        this.close_payload.push(data);
+        if (!bytes_left) this.closed_by_server(merge_arrays(this.close_payload));
+        return true;
+      }
+      if (flags & (ws_flags.PING | ws_flags.PONG)) return true;
+      this.recv_buffer.push(data);
+      if (!bytes_left && !(flags & ws_flags.CONT)) {
+        let full_data = this.recv_buffer.length === 1 ? data : merge_arrays(this.recv_buffer);
+        this.recv_buffer = [];
+        if (!this.closing)
+          this.onmessage(flags & ws_flags.TEXT ? new TextDecoder().decode(full_data) : full_data);
+      }
+      return true;
+    }
+    //o quadro de fechamento do servidor: o código em dois bytes e a frase
+    closed_by_server(payload) {
+      let code = payload.length >= 2 ? payload[0] << 8 | payload[1] : 1005;
+      let reason = payload.length > 2 ? new TextDecoder().decode(payload.subarray(2)) : "";
+      if (!this.closing) this.queue(payload.slice(0, 2), ws_flags.CLOSE);
+      this.end(code, reason);
+    }
+    //the connection is over; `failed` means that it never opened, or that it broke
+    end(code, reason, failed = false) {
+      if (this.ended) return;
+      this.ended = true;
+      this.connected = false;
+      clearTimeout(this.recv_timer);
+      clearTimeout(this.close_timer);
+      rodadas_do_curl.delete(this.recv_round);
+      this.send_queue = [];
+      if (this.session_ptr) super.close();
+      if (failed) this.onerror();
+      this.onclose(code, reason, !failed);
     }
     send(data) {
+      if (!this.connected || this.closing) return;
       let is_text = typeof data === "string";
-      if (!this.connected) return;
-      if (is_text) {
-        data = new TextEncoder().encode(data);
-      }
-      let data_ptr = allocate_array(data);
-      let data_len = data.length;
-      _send_to_websocket(this.http_handle, data_ptr, data_len, is_text);
-      _free(data_ptr);
+      this.queue(is_text ? new TextEncoder().encode(data) : data, is_text ? ws_flags.TEXT : ws_flags.BINARY);
     }
-    close() {
-      this.cleanup();
+    queue(data, flags) {
+      this.send_queue.push({ data, flags, offset: 0 });
+      this.flush();
+    }
+    //vssh fork: manda a fila na ordem. O que a conexão não aceita agora fica para a próxima rodada, e
+    //ignorar a recusa cortaria um quadro no meio.
+    flush() {
+      while (this.send_queue.length) {
+        let next = this.send_queue[0];
+        let rest = next.offset ? next.data.subarray(next.offset) : next.data;
+        let data_ptr = allocate_array(rest);
+        let result_code = _send_to_websocket(this.http_handle, data_ptr, rest.length, next.flags);
+        _free(data_ptr);
+        next.offset += _get_websocket_sent();
+        if (result_code === 81) return;
+        this.send_queue.shift();
+      }
+    }
+    get bufferedAmount() {
+      let total = 0;
+      for (let { data, offset } of this.send_queue) total += data.length - offset;
+      return total;
+    }
+    close(code = 1e3, reason = "") {
+      if (this.ended || this.closing) return;
+      if (!this.connected) {
+        this.end(1006, "", true);
+        return;
+      }
+      this.closing = { code, reason };
+      this.queue(merge_arrays([
+        new Uint8Array([code >> 8, code & 255]),
+        new TextEncoder().encode(reason)
+      ]), ws_flags.CLOSE);
+      this.close_timer = setTimeout(() => this.end(code, reason), PRAZO_DO_FECHAMENTO);
     }
   }
   class FakeWebSocket extends EventTarget {
@@ -5482,13 +5590,13 @@ Several C libraries are used, and their licenses are listed below:
         this.onopen(open_event);
         this.dispatchEvent(open_event);
       };
-      this.socket.onclose = () => {
+      this.socket.onclose = (code, reason, wasClean) => {
         this.status = this.CLOSED;
-        let close_event = new CloseEvent("close");
+        let close_event = new CloseEvent("close", { code, reason, wasClean });
         this.dispatchEvent(close_event);
         this.onclose(close_event);
       };
-      this.socket.onerror = (error) => {
+      this.socket.onerror = () => {
         this.status = this.CLOSED;
         let error_event = new Event("error");
         this.dispatchEvent(error_event);
@@ -5500,7 +5608,7 @@ Several C libraries are used, and their licenses are listed below:
           converted = data;
         } else {
           if (this.binaryType == "blob") {
-            converted = new Blob(data);
+            converted = new Blob([data]);
           } else if (this.binaryType == "arraybuffer") {
             converted = data.buffer;
           } else {
@@ -5516,7 +5624,7 @@ Several C libraries are used, and their licenses are listed below:
       if (this.status === this.CONNECTING) {
         throw new DOMException("websocket not ready yet");
       }
-      if (this.status === this.CLOSED) {
+      if (this.status !== this.OPEN) {
         return;
       }
       if (data instanceof Blob) {
@@ -5530,18 +5638,19 @@ Several C libraries are used, and their licenses are listed below:
         this.socket.send(data_to_array(data));
       }
     }
-    close() {
+    close(code, reason) {
+      if (this.status === this.CLOSING || this.status === this.CLOSED) return;
       this.status = this.CLOSING;
-      this.socket.close();
+      this.socket.close(code, reason);
     }
     get readyState() {
       return this.status;
     }
     get bufferedAmount() {
-      return 0;
+      return this.socket.bufferedAmount;
     }
     get protocol() {
-      return this.protocols[0] || "";
+      return this.socket.protocol;
     }
     get extensions() {
       return "";
@@ -6137,7 +6246,7 @@ var LibcurlClient = class {
     });
     socket.binaryType = "arraybuffer";
     socket.onopen = (event) => {
-      onopen("", "");
+      onopen(socket.protocol, "");
     };
     socket.onclose = (event) => {
       onclose(event.code, event.reason);
