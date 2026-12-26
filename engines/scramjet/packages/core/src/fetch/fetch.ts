@@ -265,6 +265,16 @@ function isBlobOrDataUrl(url: _URL): boolean {
 	return url.protocol === "blob:" || url.protocol === "data:";
 }
 
+/**
+ * O Chrome roda como script um `blob:` ou `data:` sem tipo, ou de um tipo qualquer. Pelo service
+ * worker o mesmo código chega de um endereço http, em que o navegador exige o tipo de JavaScript.
+ */
+function normalizarScriptDeBlob(parsed: ScramjetFetchParsed, headers: ScramjetHeaders) {
+	if (parsed.isModule || !["script", "worker", "sharedworker"].includes(parsed.destination)) return;
+	headers.set("content-type", "text/javascript");
+	headers.delete("content-length");
+}
+
 async function handleBlobOrDataUrlFetch(
 	handler: ScramjetFetchHandler,
 	request: ScramjetFetchRequest,
@@ -299,6 +309,7 @@ async function handleBlobOrDataUrlFetch(
 
 	// blob urls actually *can* set charsets, so we need to normalize them if it goes down the html path
 	normalizeContentType(parsed, headers);
+	normalizarScriptDeBlob(parsed, headers);
 
 	if (handler.crossOriginIsolated) {
 		headers.set("Cross-Origin-Opener-Policy", "same-origin");

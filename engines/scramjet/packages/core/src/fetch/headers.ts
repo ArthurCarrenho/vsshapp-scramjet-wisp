@@ -40,6 +40,9 @@ const SEC_HEADERS = new _Set([
 	// This needs to be emulated, but for right now it isn't that important of a feature to be worried about
 	// https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Clear-Site-Data
 	"clear-site-data",
+	// O resumo é o do corpo que o servidor mandou, e o navegador recusa o que o motor reescreveu.
+	"unencoded-digest",
+	"identity-digest",
 ]) as _Set<string>;
 
 /**
@@ -56,8 +59,10 @@ function rewriteLinkHeader(
 	context: ScramjetContext,
 	meta: URLMeta
 ) {
-	return link.replace(/<([^>]+)>/gi, (_match, p1) => {
-		return `<${rewriteUrl(p1, context, meta)}>`;
+	return link.replace(/<([^>]+)>([^<]*)/gi, (_match, p1, parametros) => {
+		const isModule = /;\s*rel\s*=\s*"?[^";]*\bmodulepreload\b/i.test(parametros);
+
+		return `<${rewriteUrl(p1, context, meta, { isModule })}>${parametros}`;
 	});
 }
 
@@ -714,12 +719,14 @@ function resolveFetchInitiatorUrl(
 			// fall through to the fallbacks below
 		}
 	}
-	const candidate =
-		request.rawClientUrl ||
-		(request.rawReferrer ? new _URL(request.rawReferrer) : undefined);
-	if (!candidate) return undefined;
-	if (candidate.pathname.startsWith(handler.context.prefix.pathname)) {
-		return new _URL(unrewriteUrl(candidate, handler.context));
+	// vssh fork: o cliente de um quadro `about:srcdoc` tem o endereço dele, sem site nenhum. O
+	// referenciador do pedido é o documento que escreveu o quadro.
+	for (const candidate of [
+		request.rawClientUrl,
+		request.rawReferrer ? new _URL(request.rawReferrer) : undefined,
+	]) {
+		if (candidate?.pathname.startsWith(handler.context.prefix.pathname))
+			return new _URL(unrewriteUrl(candidate, handler.context));
 	}
 	// The candidate URL is outside scramjet's logical space (e.g. the runway
 	// harness wrapper page, or a chrome:// page kicking off a navigation).

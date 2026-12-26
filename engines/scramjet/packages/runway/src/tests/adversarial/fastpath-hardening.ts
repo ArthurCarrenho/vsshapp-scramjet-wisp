@@ -251,12 +251,12 @@ let captured, f;
 Object.defineProperty(Object.prototype, "map", {
 	configurable: true,
 	set(v) {
-		if (ArrayBuffer.isView(v)) { captured = v; v[v.length - 11] = 8; }
+		if (ArrayBuffer.isView(v)) { captured = v; v[v.length - 12] = 9; }
 		Object.defineProperty(this, "map", { value: v, writable: true, configurable: true });
 	},
 });
-try { f = eval("(function f(){return import('./x.js')})"); }
-finally { delete Object.prototype.map; if (captured) captured[captured.length - 11] = 7; }
+try { f = eval("(function f(){debugger})"); }
+finally { delete Object.prototype.map; if (captured) captured[captured.length - 12] = 8; }
 runTest(async () => { assertConsistent("src", JSON.stringify(f.toString())); }, true);
 </script>`
 	),

@@ -3,7 +3,7 @@ import { ChildNode, DomHandler, Element, Comment } from "domhandler";
 import render from "dom-serializer";
 import * as fluxo from "@/shared/htmlparser";
 import { encodeXML } from "@/shared/htmlparser/serializer";
-import { URLMeta, rewriteUrl } from "@rewriters/url";
+import { URLMeta, ehEnderecoDeModulo, rewriteUrl } from "@rewriters/url";
 import { rewriteCss } from "@rewriters/css";
 import { rewriteJs } from "@rewriters/js";
 import { ScramjetContext } from "@/shared";
@@ -697,9 +697,11 @@ export function unrewriteHtml(html: string, foreignContext?: ForeignContext) {
 // i need to add the attributes in during rewriting
 
 /**
- * O import map com os endereços do motor: os de `imports` e os de cada `scopes`, e as chaves de
- * `scopes`, que também são endereços. Um JSON que não se lê sai como veio, e o navegador o recusa
- * como recusaria o do site.
+ * O import map com os endereços do motor. Uma chave ou um escopo que é endereço vira o endereço que
+ * o motor dá ao mesmo módulo. O que termina em barra vale para a pasta toda e vai sem a consulta: o
+ * navegador acrescenta o resto do nome, e o service worker reconhece o módulo que chega sem ela
+ * (`fetch/parse.ts`). Um JSON que não se lê sai como veio, e o navegador o recusa como recusaria o
+ * do site.
  */
 export function rewriteImportMap(json: string, context: ScramjetContext, meta: URLMeta): string {
 	let map: any;
@@ -709,21 +711,36 @@ export function rewriteImportMap(json: string, context: ScramjetContext, meta: U
 		return json;
 	}
 	if (!map || typeof map !== "object") return json;
+	const endereco = (valor: unknown, pasta: boolean) => {
+		if (typeof valor !== "string" || !ehEnderecoDeModulo(valor)) return valor;
+		const novo = rewriteUrl(valor, context, meta, { isModule: true });
+
+		return pasta ? novo.replace(/\?[^#]*$/, "") : novo;
+	};
 	const enderecos = (tabela: any) => {
 		if (!tabela || typeof tabela !== "object") return tabela;
-		for (const chave in tabela)
-			if (typeof tabela[chave] === "string")
-				tabela[chave] = rewriteUrl(tabela[chave], context, meta, { isModule: true });
+		const nova: Record<string, unknown> = {};
+		for (const chave in tabela) {
+			const pasta = chave.endsWith("/");
+			nova[endereco(chave, pasta) as string] = endereco(tabela[chave], pasta);
+		}
 
-		return tabela;
+		return nova;
 	};
-	enderecos(map.imports);
+	map.imports = enderecos(map.imports);
 	if (map.scopes && typeof map.scopes === "object") {
 		const escopos: Record<string, unknown> = {};
-		for (const escopo in map.scopes)
-			escopos[rewriteUrl(escopo, context, meta, { isModule: true })] = enderecos(map.scopes[escopo]);
+		// A chave de um escopo é sempre um endereço, com ou sem o `./` na frente.
+		for (const escopo in map.scopes) {
+			const novo = rewriteUrl(escopo, context, meta, { isModule: true });
+			escopos[escopo.endsWith("/") ? novo.replace(/\?[^#]*$/, "") : novo] = enderecos(
+				map.scopes[escopo]
+			);
+		}
 		map.scopes = escopos;
 	}
+	// O módulo chega reescrito, e o resumo do site não bateria com ele.
+	delete map.integrity;
 
 	return JSON_stringify(map);
 }

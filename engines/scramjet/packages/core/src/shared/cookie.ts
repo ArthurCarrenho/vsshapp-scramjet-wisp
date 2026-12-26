@@ -1,8 +1,8 @@
 // thnank you node unblocker guy
 import { JSON_parse, JSON_stringify } from "@/shared/snapshot";
-import { _Date } from "./snapshot";
+import { _Date, _URL } from "./snapshot";
 import parse from "./set-cookie-parser";
-import { dominioCasa } from "./site";
+import { dominioCasa, siteRegistravel } from "./site";
 
 export type Cookie = {
 	name: string;
@@ -210,4 +210,20 @@ export class CookieJar {
 	dump(): string {
 		return JSON_stringify(this.cookies);
 	}
+}
+
+/**
+ * O `Cookie` do handshake de um WebSocket: os cookies do endereço do socket, e não os da página. Um
+ * socket para outro site leva só os `SameSite=None`.
+ */
+export function cookiesDoSocket(jar: CookieJar, url: URL, origem: string | undefined): string {
+	let deFora = false;
+	try {
+		deFora = siteRegistravel(new _URL(origem!).hostname) !== siteRegistravel(url.hostname);
+	} catch {
+		// uma página de origem opaca não tem site para comparar, e o socket sai como de outro
+		deFora = true;
+	}
+
+	return jar.getCookies(url, false, deFora ? "cross-site" : "strict");
 }

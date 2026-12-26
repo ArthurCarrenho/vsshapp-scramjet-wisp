@@ -14,7 +14,6 @@
 		"unsafeprops-frozen-strict-assign",
 		"unsafeprops-null-prototype",
 		"unsafeprops-super",
-		"websocketstream-sanity",
 		"wpt-fetch-metadata-generated-audioworklet-https-sub-html",
 		"wpt-fetch-metadata-generated-element-a-https-sub-html",
 		"wpt-fetch-metadata-generated-element-a-sub-html",

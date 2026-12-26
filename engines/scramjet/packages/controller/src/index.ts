@@ -6,6 +6,7 @@ import {
 import { deepmerge } from "@fastify/deepmerge";
 import {
 	CookieJar,
+	cookiesDoSocket,
 	defaultConfig as scramjetDefaultConfig,
 	Oficina,
 	rewriteUrl,
@@ -357,6 +358,11 @@ export class Controller {
 	private cookieUpdatedAt = 0;
 	private cookieSyncPromise: Promise<void> | null = null;
 	private cookieSyncDirty = true;
+	/**
+	 * O `document.cookie = ...` que uma página acabou de fazer, até ele estar no jar. O pedido e o
+	 * WebSocket que ela faz na linha seguinte já levam o cookie, como no Chrome.
+	 */
+	private escritaDaPagina: Promise<void> = Promise.resolve();
 	private cookieSyncChannel: BroadcastChannel;
 
 	/**
@@ -408,6 +414,7 @@ export class Controller {
 			const frame = this.frames.find((f) => path.startsWith(f.prefix));
 			if (!frame) throw new Error("No frame found for request");
 			try {
+				await this.escritaDaPagina;
 				// doesn't actually *load* every request, but hold up requests until the promise finishes
 				await this.loadSavedCookies();
 
@@ -499,15 +506,30 @@ export class Controller {
 						return [response, [response.body]];
 					},
 					sendSetCookie: async ({ cookies, options }) => {
-						await this.loadSavedCookies(true);
-						if (options?.clear) {
-							this.cookieJar.clear();
-						}
-						this.applyCookieSyncEntries(cookies);
+						this.escritaDaPagina = (async () => {
+							await this.loadSavedCookies(true);
+							if (options?.clear) {
+								this.cookieJar.clear();
+							}
+							this.applyCookieSyncEntries(cookies);
+						})();
+						await this.escritaDaPagina;
 						await this.persistCookies();
 						await this.propagateCookieSync(cookies, options);
 					},
+					abrirPorta: async (outra) => {
+						await this.methods.initRemoteTransport(outra);
+					},
 					connect: async ({ url, protocols, requestHeaders, port }) => {
+						await this.escritaDaPagina;
+						await this.loadSavedCookies();
+						const cookies = cookiesDoSocket(
+							this.cookieJar,
+							new URL(url),
+							requestHeaders.find(([nome]) => nome === "Origin")?.[1]
+						);
+						if (cookies) requestHeaders = [...requestHeaders, ["Cookie", cookies]];
+						let aberto = false;
 						let resolve: (arg: TransportToController["connect"][1]) => void;
 						const promise = new Promise<TransportToController["connect"][1]>(
 							(res) => (resolve = res)
@@ -517,6 +539,7 @@ export class Controller {
 							protocols,
 							requestHeaders,
 							(protocol, extensions) => {
+								aberto = true;
 								resolve({
 									result: "success",
 									protocol: protocol,
@@ -544,6 +567,12 @@ export class Controller {
 									result: "failure",
 									error: error,
 								});
+								if (aberto)
+									port.postMessage({
+										type: "close",
+										code: 1006,
+										reason: "",
+									} as WebSocketMessage);
 							}
 						);
 						port.onmessageerror = (ev) => {
@@ -968,34 +997,16 @@ export class Frame {
 
 					str += script(this.controller.config.scramjetPath);
 					str += script(this.prefix + this.controller.config.virtualWasmPath);
+					str += script(this.controller.config.injectPath);
 					str += script(
 						"data:text/javascript;charset=utf-8;base64," +
 							base64Encode(`
-					(()=>{
-						const { ScramjetClient, CookieJar, setWasm } = $scramjet;
-
-						setWasm(Uint8Array.fromBase64 ? Uint8Array.fromBase64(self.WASM) : Uint8Array.from(atob(self.WASM), (c) => c.charCodeAt(0)));
-						delete self.WASM;
-
-						const sjconfig = ${JSON.stringify(this.controller.scramjetConfig)};
-						const prefix = new URL("${this.prefix}", location.href);
-
-						const context = {
-							config: sjconfig,
-							prefix,
-							interface: {
-								codecEncode: ${this.controller.config.codec.encode.toString()},
-								codecDecode: ${this.controller.config.codec.decode.toString()},
-							},
-						};
-
-						const client = new ScramjetClient(globalThis, {
-							context,
-							transport: null,
-						});
-
-						client.hook();
-					})();
+					$scramjetController.loadWorker({
+						sjconfig: ${JSON.stringify(this.controller.scramjetConfig)},
+						prefix: new URL("${this.prefix}", location.href),
+						codecEncode: ${this.controller.config.codec.encode.toString()},
+						codecDecode: ${this.controller.config.codec.decode.toString()},
+					});
 					`)
 					);
 

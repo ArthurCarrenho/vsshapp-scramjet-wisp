@@ -35,14 +35,14 @@ class FakeWebSocket extends EventTarget {
       this.dispatchEvent(open_event);
     }
 
-    this.socket.onclose = () => {
+    this.socket.onclose = (code, reason, wasClean) => {
       this.status = this.CLOSED;
-      let close_event = new CloseEvent("close");
+      let close_event = new CloseEvent("close", { code, reason, wasClean });
       this.dispatchEvent(close_event);
       this.onclose(close_event);
     };
 
-    this.socket.onerror = (error) => {
+    this.socket.onerror = () => {
       this.status = this.CLOSED;
       let error_event = new Event("error");
       this.dispatchEvent(error_event);
@@ -56,7 +56,7 @@ class FakeWebSocket extends EventTarget {
       }
       else { //binary frame received as uint8array
         if (this.binaryType == "blob") {
-          converted = new Blob(data);
+          converted = new Blob([data]);
         }
         else if (this.binaryType == "arraybuffer") {
           converted = data.buffer;
@@ -76,7 +76,7 @@ class FakeWebSocket extends EventTarget {
     if (this.status === this.CONNECTING) {
       throw new DOMException("websocket not ready yet");
     }
-    if (this.status === this.CLOSED) {
+    if (this.status !== this.OPEN) {
       return;
     }
 
@@ -94,19 +94,20 @@ class FakeWebSocket extends EventTarget {
     }
   }
 
-  close() {
+  close(code, reason) {
+    if (this.status === this.CLOSING || this.status === this.CLOSED) return;
     this.status = this.CLOSING;
-    this.socket.close();
+    this.socket.close(code, reason);
   }
 
   get readyState() {
     return this.status;
   }
   get bufferedAmount() {
-    return 0;
+    return this.socket.bufferedAmount;
   }
   get protocol() {
-    return this.protocols[0] || "";
+    return this.socket.protocol;
   }
   get extensions() {
     return "";

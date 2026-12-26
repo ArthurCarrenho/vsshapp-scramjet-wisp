@@ -57,7 +57,12 @@ export default [
 				const base = document.createElement("base");
 				base.href = "/" + dir + "/";
 				document.head.append(base);
-				return (0, eval)("import('./missing.js')").then(() => "ok", (e) => new RegExp("/" + dir + "/missing").test(e.message));
+				// the base of an evaluated import is that of the script that evaluates it
+				const script = document.createElement("script");
+				window.code = "import('./missing.js')";
+				script.textContent = "window.loading = (0, eval)(window.code)";
+				document.head.append(script);
+				return window.loading.then(() => "ok", (e) => new RegExp("/" + dir + "/missing").test(e.message));
 			};
 			out.push(await load("one"), await load("two"));
 			assertConsistent("evaluated", out);

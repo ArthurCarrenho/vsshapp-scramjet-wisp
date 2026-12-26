@@ -78,6 +78,20 @@ where
 			.add(rewrite!(url.span.shrink(1), Replace { text }));
 	}
 
+	/// O especificador de um `import` ou de um `export ... from`. Um nome (`react`, `node:fs`) é do
+	/// import map da página, e vai ao navegador como o site o escreveu. A mesma régua, do lado do
+	/// cliente, é a `ehEnderecoDeModulo` de `shared/rewriters/url.ts`.
+	fn rewrite_specifier(&mut self, source: &StringLiteral<'data>) {
+		let str = source.value.as_str();
+		let esquema = str.split(':').next().unwrap_or("").to_ascii_lowercase();
+		if str.starts_with('/')
+			|| str.starts_with('.')
+			|| (str.contains(':') && matches!(esquema.as_str(), "http" | "https" | "data" | "blob"))
+		{
+			self.rewrite_url(source, true);
+		}
+	}
+
 	fn rewrite_ident(&mut self, name: &Atom, span: Span) {
 		if UNSAFE_GLOBALS.contains(&name.as_str()) {
 			self.jschanges.add(rewrite!(span, WrapFn { enclose: true }));
@@ -676,33 +690,27 @@ where
 
 	#[coverage_checked(ImportDeclaration)]
 	fn visit_import_declaration(&mut self, it: &ImportDeclaration<'data>) {
-		let str = it.source.to_string();
-		if str.contains(":")
-			|| str.starts_with("/")
-			|| str.starts_with(".")
-			|| str.starts_with("..")
-		{
-			self.rewrite_url(&it.source, true);
-		}
+		self.rewrite_specifier(&it.source);
 		walk::walk_import_declaration(self, it);
 	}
+	// vssh fork: o `import()` continua sendo o do script que o site escreveu, e só o endereço passa
+	// pelo cliente. Dele o navegador tira o nonce, a política de referenciador e as opções
+	// (`with: { type: "json" }`); chamado de dentro do motor, um documento com `strict-dynamic`
+	// recusaria o módulo.
 	#[coverage_checked(ImportExpression)]
 	fn visit_import_expression(&mut self, it: &ImportExpression<'data>) {
-		self.jschanges.add(rewrite!(
-			Span::new(it.span.start, it.span.start + 7),
-			ImportFn
-		));
+		self.jschanges.add(rewrite!(it.source.span(), ImportFn));
 		walk::walk_import_expression(self, it);
 	}
 
 	#[coverage_checked(ExportAllDeclaration)]
 	fn visit_export_all_declaration(&mut self, it: &ExportAllDeclaration<'data>) {
-		self.rewrite_url(&it.source, true);
+		self.rewrite_specifier(&it.source);
 	}
 	#[coverage_checked(ExportNamedDeclaration)]
 	fn visit_export_named_declaration(&mut self, it: &ExportNamedDeclaration<'data>) {
 		if let Some(source) = &it.source {
-			self.rewrite_url(source, true);
+			self.rewrite_specifier(source);
 		}
 		// the declaration body is normal code and must be rewritten, we just can't touch the
 		// specifiers below since those are binding names, not references

@@ -538,8 +538,9 @@ const controllerConfig = createGenericConfig({
 		path: join(controllerdir, "dist"),
 		iife: true,
 		library: {
-			type: "var",
-			name: "$scramjetController",
+			// Um worker de módulo importa o `controller.inject.js`, e um `var` ficaria no escopo dele.
+			type: "assign",
+			name: "self.$scramjetController",
 		},
 	},
 	target: "web",

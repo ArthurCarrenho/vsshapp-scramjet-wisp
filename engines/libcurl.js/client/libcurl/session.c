@@ -53,6 +53,13 @@ void session_add_request(struct SessionInfo *session, CURL* http_handle) {
   curl_multi_add_handle(session->multi_handle, http_handle);
 }
 
+//vssh fork: em quantos milissegundos o curl precisa rodar de novo sem que chegue nada da rede, ou -1
+int session_get_timeout(struct SessionInfo *session) {
+  long timeout_ms = -1;
+  curl_multi_timeout(session->multi_handle, &timeout_ms);
+  return (int) timeout_ms;
+}
+
 int session_get_active(struct SessionInfo *session) {
   return session->request_active;
 }

@@ -73,7 +73,7 @@ pub enum JsChangeType<'alloc: 'data, 'data> {
 	/// insert scramtag
 	SourceTag,
 
-	/// replace span with `${cfg.importfn}`
+	/// insert `${cfg.importfn}("${flags.base}",`
 	ImportFn,
 	/// replace span with `${cfg.metafn}("${cfg.base}")`
 	MetaFn,
@@ -275,7 +275,7 @@ impl<'alloc: 'data, 'data> Transform<'data> for JsChange<'alloc, 'data> {
 				&flags.sourcetag,
 				"*/"
 			]),
-			Ty::ImportFn => LL::replace(transforms![&cfg.importfn, "(\"", &flags.base, "\","]),
+			Ty::ImportFn => LL::insert(transforms![&cfg.importfn, "(\"", &flags.base, "\","]),
 			Ty::MetaFn => LL::replace(transforms![&cfg.metafn, "(import.meta,\"", &flags.base, "\")"]),
 			Ty::SetRealmFn => LL::replace(transforms!["$scramjet$setrealmfn", "({})."]),
 			Ty::AssignmentLeft { name, op } => LL::replace(transforms![

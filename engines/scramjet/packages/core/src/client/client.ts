@@ -80,6 +80,8 @@ export type ScramjetClientInit = {
 		cookies: CookieSyncEntry[],
 		options?: CookieSyncOptions
 	) => Promise<void>;
+	/** Uma porta nova para o transporte do controller, que vai a um worker que este cliente cria. */
+	portaDoTransporte?: () => MessagePort | null;
 	shouldBlockMessageEvent?: (ev: MessageEvent) => boolean;
 	hookSubcontext: (self: Self, frame?: HTMLIFrameElement) => ScramjetClient;
 	initHeaders: RawHeaders;

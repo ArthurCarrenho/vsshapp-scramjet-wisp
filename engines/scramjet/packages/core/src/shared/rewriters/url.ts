@@ -134,8 +134,13 @@ function parametros(
 		(!options?.isModule && (options?.referrerPolicy ?? meta.referrerPolicy)) || "";
 	// specific tracking for sec-fetch-site
 	// don't send for the top level controller calling it in go()
+	//
+	// vssh fork: o endereço de um módulo sai sem ela. O navegador identifica o módulo pelo endereço,
+	// e o mesmo arquivo pedido pela página e por um módulo de uma CDN rodaria duas vezes. Quem pede
+	// um módulo é sempre o documento, e o service worker o lê do cliente do pedido.
 	const quemPede = meta.origin.origin;
-	const iniciador = quemPede !== context.prefix.origin ? quemPede : "";
+	const iniciador =
+		quemPede !== context.prefix.origin && !options?.isModule ? quemPede : "";
 	const comum =
 		!options ||
 		(!options.isModule &&
@@ -172,6 +177,28 @@ function parametros(
 	if (comum) ultimosParametros = [referrerPolicy, iniciador, consulta];
 
 	return consulta;
+}
+
+/**
+ * O endereço codificado de um módulo com as barras do caminho de volta. O import map precisa delas:
+ * o prefixo de um escopo e a chave que termina em barra (`three/addons/`) valem pelo caminho, e o
+ * navegador só aceita um endereço de pasta que termine em barra. Vale para o codec padrão; a
+ * `com_barras` do rewriter (`rewriter/wasm/src/jsr.rs`) faz a mesma conta.
+ */
+function comBarras(codificado: string): string {
+	if (!/^https?%3A%2F%2F/.test(codificado)) return codificado;
+	const fim = codificado.indexOf("%3F");
+	if (fim < 0) return codificado.replace(/%2F/g, "/");
+
+	return codificado.slice(0, fim).replace(/%2F/g, "/") + codificado.slice(fim);
+}
+
+/**
+ * Um especificador de módulo que é endereço, e não um nome do import map (`react`, `node:fs`). A
+ * mesma régua do `rewrite_specifier` do rewriter.
+ */
+export function ehEnderecoDeModulo(especificador: string): boolean {
+	return /^(?:[/.]|(?:https?|data|blob):)/i.test(especificador);
 }
 
 export function rewriteUrl(
@@ -241,10 +268,11 @@ export function rewriteUrl(
 		}
 
 		const paramstring = parametros(context, meta, options);
+		const codificado = context.interface.codecEncode(realUrl.href);
 
 		return (
 			context.prefix.href +
-			context.interface.codecEncode(realUrl.href) +
+			(options?.isModule ? comBarras(codificado) : codificado) +
 			paramstring +
 			realHash
 		);

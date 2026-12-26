@@ -1,49 +1,48 @@
 import { ScramjetClient } from "@client/index";
-import { Object_defineProperty, _URL } from "@/shared/snapshot";
-import { embrulhar } from "@/shared/confiavel";
+import { ehEnderecoDeModulo } from "@rewriters/url";
+import {
+	Object_defineProperty,
+	Reflect_apply,
+	String,
+	_URL,
+	_WeakMap,
+} from "@/shared/snapshot";
 
 export default function (client: ScramjetClient, self: Self) {
-	// vssh fork: compilada pelo `eval` com um TrustedScript, na primeira vez que o código reescrito
-	// a chama. O `Function` nativo, com strings, vai à política padrão do site num documento que
-	// exige Trusted Types, e ela recusa o código do motor. Um realm que não roda código (quadro
-	// sandbox sem 'allow-scripts') nunca chega a chamá-la.
-	let importar: ((url: string) => Promise<unknown>) | null = null;
-	const boundimport = (url: string) => {
-		importar ??= client.natives.call(
-			"eval",
-			null,
-			embrulhar(client, "TrustedScript", "(function (url) {\n\treturn import(url);\n})")
-		);
+	// O endereço que o `import()` do site leva ao navegador. A chamada fica no script do site (ver
+	// `visit_import_expression` no rewriter), e um especificador que não se resolve volta como veio:
+	// o `import()` o recusa pela promessa, como no Chrome.
+	const enderecoDe = (base: string, especificador: unknown): unknown => {
+		try {
+			const texto = String(especificador);
+			if (!ehEnderecoDeModulo(texto)) return texto;
 
-		return importar(url);
+			return client.rewriteUrl(new _URL(texto, base).href, { isModule: true });
+		} catch {
+			return especificador;
+		}
 	};
 
 	Object_defineProperty(self, client.config.globals.importfn, {
-		value: function (base: string, url: string) {
-			const resolved = new _URL(url, base).href;
-
-			if (
-				url.includes(":") ||
-				url.startsWith("/") ||
-				url.startsWith(".") ||
-				url.startsWith("..")
-			) {
-				// this is a url
-				return boundimport(client.rewriteUrl(resolved, { isModule: true }));
-			} else {
-				// this is a specifier handled by importmaps
-				return boundimport(url);
-			}
-		},
+		value: enderecoDe,
 		writable: false,
 		configurable: false,
 		enumerable: false,
 	});
+
+	const metasVistos = new _WeakMap<object, true>();
 	Object_defineProperty(self, client.config.globals.metafn, {
 		value: function (metaobj: any, base: string) {
+			if (metasVistos.has(metaobj)) return metaobj;
+			metasVistos.set(metaobj, true);
 			metaobj.url = base;
-			metaobj.resolve = function (url: string) {
-				return new _URL(url, base).href;
+			// O `resolve` do navegador conhece o import map, e responde com o endereço do motor.
+			const nativo = metaobj.resolve;
+			metaobj.resolve = function resolve(especificador: unknown) {
+				const texto = String(especificador);
+				if (ehEnderecoDeModulo(texto) || !nativo) return new _URL(texto, base).href;
+
+				return client.unrewriteUrl(Reflect_apply(nativo, metaobj, [texto]));
 			};
 
 			return metaobj;

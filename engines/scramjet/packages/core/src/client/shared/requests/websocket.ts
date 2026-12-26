@@ -1,9 +1,12 @@
 import { type BareCompatibleWebSocket } from "@mercuryworkshop/proxy-transports";
 import { ScramjetClient } from "@client/index";
 import { cspRecusa } from "@client/csp";
+import { excecaoDoNavegador } from "@client/shared/excecao";
 import {
 	Object_setPrototypeOf,
+	Reflect_apply,
 	Reflect_get,
+	String,
 	_URL,
 	_WeakMap, _ProxyNativo } from "@/shared/snapshot";
 
@@ -13,6 +16,10 @@ type FakeWebSocketState = {
 	url: string;
 	binaryType: string;
 	barews: BareCompatibleWebSocket;
+
+	/** O estado que o site lê: o do transporte não passa por `CLOSING`. */
+	estado: number;
+	fechar?: (code: number, reason: string) => void;
 
 	onopen: (ev: Event) => any | null;
 	onmessage: (ev: MessageEvent) => any | null;
@@ -69,10 +76,11 @@ export default function (client: ScramjetClient, self: GlobalThis) {
 					},
 				});
 
+			// Os cookies quem põe é o controller, que tem o jar inteiro e sabe quais são do endereço do
+			// socket (`cookiesDoSocket` em `shared/cookie.ts`). Um worker não tem jar nenhum.
 			const barews = client.bare.createWebSocket(url, ctx.args[1], [
 				["User-Agent", self.navigator.userAgent],
 				["Origin", client.urlInterna.origin],
-				["Cookie", client.context.cookieJar.getCookies(client.url, false)],
 			]);
 
 			const state: FakeWebSocketState = {
@@ -81,6 +89,7 @@ export default function (client: ScramjetClient, self: GlobalThis) {
 				url,
 				binaryType: "blob",
 				barews,
+				estado: 0,
 
 				onopen: null,
 				onmessage: null,
@@ -88,18 +97,45 @@ export default function (client: ScramjetClient, self: GlobalThis) {
 				onerror: null,
 			};
 
+			// O `on...` do site entra como um ouvinte do próprio socket: o evento chega a ele com o
+			// `target` e o `this` no socket, como no Chrome.
+			for (const tipo of ["open", "message", "close", "error"])
+				client.natives.call(
+					"EventTarget.prototype.addEventListener",
+					fakeWebSocket,
+					tipo,
+					(ev: Event) => {
+						const doSite = state["on" + tipo];
+						if (typeof doSite === "function")
+							Reflect_apply(doSite, fakeWebSocket, [trustEvent(ev)]);
+					}
+				);
+
 			function fakeEventSend(fakeev: Event) {
-				state["on" + fakeev.type]?.(trustEvent(fakeev));
 				fakeWebSocket.dispatchEvent(fakeev);
 			}
+			function fechar(code: number, reason: string) {
+				if (state.estado === 3) return;
+				state.estado = 3;
+				// 1006 é o fechamento sem o aperto de mão do protocolo, e o Chrome anuncia o erro antes.
+				if (code === 1006) fakeEventSend(new Event("error"));
+				fakeEventSend(new CloseEvent("close", { code, reason, wasClean: code !== 1006 }));
+			}
+			state.fechar = fechar;
 
 			barews.addEventListener("open", () => {
+				// O site fechou antes de a conexão abrir, e já ouviu o `close`.
+				if (state.estado === 3) return barews.close(1000, "");
+				state.estado = 1;
+				state.protocol = barews.protocol;
+				state.extensions = barews.extensions;
 				fakeEventSend(new Event("open"));
 			});
 			barews.addEventListener("close", (ev) => {
-				fakeEventSend(new CloseEvent("close", ev));
+				fechar(ev.code || 1005, ev.reason);
 			});
 			barews.addEventListener("message", async (ev) => {
+				if (state.estado !== 1) return;
 				let payload = ev.data;
 				if (typeof payload === "string") {
 					// DO NOTHING
@@ -129,7 +165,7 @@ export default function (client: ScramjetClient, self: GlobalThis) {
 				fakeEventSend(fakeev);
 			});
 			barews.addEventListener("error", () => {
-				fakeEventSend(new Event("error"));
+				fechar(1006, "");
 			});
 
 			socketmap.set(fakeWebSocket, state);
@@ -251,7 +287,7 @@ export default function (client: ScramjetClient, self: GlobalThis) {
 			const ws = socketmap.get(ctx.this);
 			if (!ws) return ctx.get();
 
-			return ws.barews.readyState;
+			return ws.estado;
 		},
 	});
 
@@ -259,8 +295,21 @@ export default function (client: ScramjetClient, self: GlobalThis) {
 		apply(ctx) {
 			const ws = socketmap.get(ctx.this);
 			if (!ws) return;
-
-			ctx.return(ws.barews.send(ctx.args[0]));
+			if (ws.estado === 0)
+				throw excecaoDoNavegador(
+					client,
+					"Failed to execute 'send' on 'WebSocket': Still in CONNECTING state.",
+					"InvalidStateError"
+				);
+			let dado: any = ctx.args[0];
+			// O transporte leva o ArrayBuffer embora (`transfer`), e o do site continua com ele. Uma
+			// vista já sai copiada de `BareCompatibleWebSocket.send`.
+			if (dado && typeof dado === "object") {
+				if (typeof dado.slice === "function" && "byteLength" in dado && !("buffer" in dado))
+					dado = dado.slice(0);
+			} else dado = String(dado);
+			if (ws.estado === 1) ws.barews.send(dado);
+			ctx.return(undefined);
 		},
 	});
 
@@ -269,9 +318,23 @@ export default function (client: ScramjetClient, self: GlobalThis) {
 			const ws = socketmap.get(ctx.this);
 			if (!ws) return;
 
-			if (ctx.args[0] === undefined) ctx.args[0] = 1000;
-			if (ctx.args[1] === undefined) ctx.args[1] = "";
-			ctx.return(ws.barews.close(ctx.args[0], ctx.args[1]));
+			const [code, reason] = ctx.args;
+			if (code !== undefined && Number(code) !== 1000 && !(Number(code) >= 3000 && Number(code) <= 4999))
+				throw excecaoDoNavegador(
+					client,
+					`Failed to execute 'close' on 'WebSocket': The close code must be either 1000, or between 3000 and 4999. ${code} is neither.`,
+					"InvalidAccessError"
+				);
+			ctx.return(undefined);
+			if (ws.estado > 1) return;
+			if (ws.estado === 0) {
+				ws.estado = 2;
+				client.natives.call("setTimeout", null, () => ws.fechar(1006, ""), 0);
+
+				return;
+			}
+			ws.estado = 2;
+			ws.barews.close(code === undefined ? 1000 : Number(code), String(reason ?? ""));
 		},
 	});
 
@@ -280,11 +343,11 @@ export default function (client: ScramjetClient, self: GlobalThis) {
 			const fakeWebSocket = {};
 			Object_setPrototypeOf(fakeWebSocket, ctx.fn.prototype);
 
-			const barews = client.bare.createWebSocket(ctx.args[0], ctx.args[1], [
+			const barews = client.bare.createWebSocket(ctx.args[0], ctx.args[1]?.protocols ?? [], [
 				["User-Agent", self.navigator.userAgent],
 				["Origin", client.urlInterna.origin],
 			]);
-			ctx.args[1]?.signal.addEventListener("abort", () => {
+			ctx.args[1]?.signal?.addEventListener("abort", () => {
 				barews.close(1000, "");
 			});
 			const state: FakeWebSocketStreamState = {
@@ -295,6 +358,8 @@ export default function (client: ScramjetClient, self: GlobalThis) {
 
 				opened: new Promise((resolve, reject) => {
 					barews.addEventListener("open", () => {
+						state.protocol = barews.protocol;
+						state.extensions = barews.extensions;
 						resolve({
 							readable: state.readable,
 							writable: state.writable,

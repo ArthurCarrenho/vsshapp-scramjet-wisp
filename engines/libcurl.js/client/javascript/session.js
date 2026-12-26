@@ -1,3 +1,30 @@
+//vssh fork: o curl roda quando chega alguma coisa da rede, e não a cada volta de um setInterval. O
+//setInterval roda a cada 4 ms: uma resposta esperava até a volta seguinte, e um pedido que só espera
+//(um SSE, um long poll, um WebSocket parado) acordava a thread 250 vezes por segundo.
+const rodadas_do_curl = new Set();
+let aviso_do_curl = null;
+let aviso_pendente = false;
+
+//Os pacotes que chegam juntos viram uma rodada só.
+function acordar_o_curl() {
+  if (aviso_pendente || !rodadas_do_curl.size) return;
+  if (!aviso_do_curl) {
+    aviso_do_curl = new MessageChannel();
+    aviso_do_curl.port1.onmessage = () => {
+      aviso_pendente = false;
+      for (let rodada of [...rodadas_do_curl]) rodada();
+    };
+  }
+  aviso_pendente = true;
+  aviso_do_curl.port2.postMessage(null);
+}
+
+//O teto entre duas rodadas sem nada da rede. Um transporte que não é o wisp não avisa ninguém, e fica
+//com o passo curto.
+function teto_da_rodada() {
+  return api.transport === "wisp" ? 100 : 0;
+}
+
 class CurlSession {
   constructor(options={}) {
     check_loaded(true);
@@ -108,20 +135,37 @@ class CurlSession {
       return;
     }
     
-    this.event_loop = setInterval(() => {
-      this.event_loop_func();
-    }, 0);
+    this.rodada ??= () => this.event_loop_func();
+    rodadas_do_curl.add(this.rodada);
+    this.agendar_rodada();
+  }
+
+  agendar_rodada() {
+    let espera = _session_get_timeout(this.session_ptr);
+    let teto = teto_da_rodada();
+    this.event_loop = setTimeout(this.rodada, espera < 0 ? teto : Math.min(espera, teto));
   }
 
   event_loop_func() {
+    clearTimeout(this.event_loop);
+    if (!this.session_ptr) return this.parar_rodadas();
+
     let libcurl_active = _session_get_active(this.session_ptr);
     if (libcurl_active || this.active_requests) {
       _session_perform(this.session_ptr);
+      //o fim de um pedido pode ter fechado a sessão
+      if (this.session_ptr) this.agendar_rodada();
+      else this.parar_rodadas();
     }
     else {
-      clearInterval(this.event_loop);
-      this.event_loop = null;
+      this.parar_rodadas();
     }
+  }
+
+  parar_rodadas() {
+    clearTimeout(this.event_loop);
+    this.event_loop = null;
+    rodadas_do_curl.delete(this.rodada);
   }
 
   close_now() {
@@ -131,6 +175,7 @@ class CurlSession {
     for (let request_ptr of [...this.requests_list]) {
       this.remove_request_now(request_ptr);
     }
+    this.parar_rodadas();
     _session_cleanup(this.session_ptr);
     this.session_ptr = null;
     Module.removeFunction(this.end_callback_ptr);
