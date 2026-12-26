@@ -3105,7 +3105,7 @@ var libcurl = function() {
     } else {
       var id = DNS.address_map.id++;
       assert(id < 65535, "exceeded max address mappings of 65535");
-      addr = "172.29." + (id & 255) + "." + (id & 65280);
+      addr = "240.29." + (id & 255) + "." + (id >> 8 & 255);
       DNS.address_map.names[addr] = name;
       DNS.address_map.addrs[name] = addr;
     }
