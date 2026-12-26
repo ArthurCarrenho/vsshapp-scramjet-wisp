@@ -11,7 +11,6 @@
 		"longtail-api-svgdocument-object-blob",
 		"longtail-api-typed-om-custom-property-readback",
 		"unsafeprops-frozen-strict-assign",
-		"unsafeprops-super",
 		"wpt-fetch-metadata-generated-audioworklet-https-sub-html",
 		"wpt-fetch-metadata-generated-element-a-https-sub-html",
 		"wpt-fetch-metadata-generated-element-a-sub-html",
