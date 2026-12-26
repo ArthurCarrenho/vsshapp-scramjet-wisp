@@ -14,6 +14,7 @@ import {
 	RewriteUrlOptions,
 	unrewriteUrl,
 	type URLMeta,
+	soOFragmento,
 } from "@rewriters/url";
 import {
 	flagEnabled,
@@ -681,9 +682,14 @@ export class ScramjetClient {
 			}
 		);
 
-		this.global.location.href = this.rewriteUrl(url, {
-			navigateType: "location",
-		});
+		this.global.location.href = this.enderecoDaNavegacao(url);
+	}
+
+	/** O endereço que uma navegação deste documento leva ao navegador (ver `soOFragmento`). */
+	enderecoDaNavegacao(url: string | URL): string {
+		const destino = this.rewriteUrl(url, { navigateType: "location" });
+
+		return soOFragmento(destino, this.global.location.href, this.context) ?? destino;
 	}
 
 	// below are the utilities for proxying and trapping dom APIs

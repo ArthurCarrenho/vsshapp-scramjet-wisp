@@ -122,7 +122,7 @@ export function createLocationProxy(client: ScramjetClient, self: GlobalThis) {
 	if (self.location.assign)
 		fakeLocation.assign = cobrir(client, self.location.assign, {
 			apply(target, that, args) {
-				args[0] = client.rewriteUrl(args[0]);
+				args[0] = client.enderecoDaNavegacao(args[0]);
 				Reflect_apply(target, self.location, args);
 				Tap.dispatch(
 					client.hooks.lifecycle.navigate,
@@ -144,7 +144,7 @@ export function createLocationProxy(client: ScramjetClient, self: GlobalThis) {
 	if (self.location.replace)
 		fakeLocation.replace = cobrir(client, self.location.replace, {
 			apply(target, that, args) {
-				args[0] = client.rewriteUrl(args[0]);
+				args[0] = client.enderecoDaNavegacao(args[0]);
 				Reflect_apply(target, self.location, args);
 
 				Tap.dispatch(

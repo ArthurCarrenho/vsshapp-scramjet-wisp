@@ -1,6 +1,7 @@
 import { ScramjetClient } from "@client/index";
 import { excecaoDoNavegador } from "@client/shared/excecao";
-import { String, _URL } from "@/shared/snapshot";
+import { Reflect_apply, String, _URL } from "@/shared/snapshot";
+import { soOFragmento } from "@/shared/rewriters/url";
 
 /**
  * vssh fork: a Navigation API do Chrome, com os endereços do site.
@@ -20,9 +21,11 @@ export default function (client: ScramjetClient, self: Self) {
 			? url
 			: client.unrewriteUrl(String(url));
 
+	manterODocumento(client, self);
+
 	client.Proxy("Navigation.prototype.navigate", {
 		apply(ctx) {
-			if (ctx.args.length > 0) ctx.args[0] = client.rewriteUrl(String(ctx.args[0]));
+			if (ctx.args.length > 0) ctx.args[0] = client.enderecoDaNavegacao(String(ctx.args[0]));
 		},
 	});
 
@@ -62,5 +65,56 @@ export default function (client: ScramjetClient, self: Self) {
 				"SecurityError"
 			);
 		},
+	});
+}
+
+/**
+ * Um link para um `#` da própria página muda o fragmento e mantém o documento. O endereço que o
+ * motor escreve num atributo leva uma consulta que o do documento não tem, e o navegador vê neles
+ * duas páginas. O `navigate` nativo, ouvido antes de qualquer ouvinte do site, troca essa navegação
+ * pela do fragmento; ele pega também o `<area>`, o `target` de um quadro e o `src` de um iframe que
+ * só muda o `#`. A página ouve só a segunda.
+ */
+function manterODocumento(client: ScramjetClient, self: Self) {
+	const navegacao = (self as any).navigation;
+	if (!navegacao) return;
+
+	const { get: destinoDe } = Object.getOwnPropertyDescriptor(
+		(self as any).NavigateEvent.prototype,
+		"destination"
+	)!;
+	const { get: enderecoDe } = Object.getOwnPropertyDescriptor(
+		(self as any).NavigationDestination.prototype,
+		"url"
+	)!;
+	const navegar = (self as any).Navigation.prototype.navigate;
+
+	const ouvir = (tipo: string, fn: (evento: any) => void) =>
+		client.natives.call("EventTarget.prototype.addEventListener", navegacao, tipo, fn);
+
+	// A troca aborta a primeira navegação, e o navegador anuncia o aborto num `navigateerror`.
+	let abortando = false;
+	ouvir("navigateerror", (evento) => {
+		if (!abortando) return;
+		abortando = false;
+		evento.stopImmediatePropagation();
+	});
+
+	ouvir("navigate", (evento) => {
+		if (!evento.cancelable || evento.formData || evento.downloadRequest != null) return;
+		const tipo = evento.navigationType;
+		if ((tipo !== "push" && tipo !== "replace") || evento.destination.sameDocument) return;
+
+		const destino = Reflect_apply(enderecoDe!, Reflect_apply(destinoDe!, evento, []), []);
+		const endereco = soOFragmento(destino, self.location.href, client.context);
+		if (endereco === null) return;
+
+		evento.stopImmediatePropagation();
+		evento.preventDefault();
+		abortando = true;
+		const { finished, committed } = Reflect_apply(navegar, navegacao, [endereco, { history: tipo }]);
+		abortando = false;
+		finished.catch(() => {});
+		committed.catch(() => {});
 	});
 }

@@ -1,4 +1,4 @@
-import { serverTest } from "../../testcommon.ts";
+import { basicTest, serverTest } from "../../testcommon.ts";
 
 // The navigations a site actually performs: submitting a form, following a
 // link, opening a popup. These are driven from the page and verified on the
@@ -111,6 +111,40 @@ export default [
 				});
 			});
 		},
+	}),
+	basicTest({
+		name: "navigation-link-de-fragmento-mantem-o-documento",
+		js: `
+			const espera = (ms) => new Promise((r) => setTimeout(r, ms));
+			const eventos = [];
+			for (const tipo of ["navigate", "navigateerror", "navigatesuccess"])
+				navigation.addEventListener(tipo, (e) => eventos.push(tipo + (tipo === "navigate" ? ":" + e.navigationType + ":" + e.hashChange : "")));
+			let trocas = 0;
+			addEventListener("hashchange", (e) => { trocas++; assert(e.newURL.startsWith(location.origin + "/"), "newURL is the site's: " + e.newURL); });
+			document.body.insertAdjacentHTML("beforeend",
+				'<a id="l1" href="#abstra\\u00e7\\u00e3o">1</a><a id="l2" href="#">2</a><a id="l3" href="/#%41b">3</a>' +
+				'<div style="height:3000px"></div><p id="abstra\\u00e7\\u00e3o">alvo</p>');
+			const antes = history.length;
+			document.getElementById("l1").click();
+			await espera(200);
+			assertEqual(location.hash, "#abstra%C3%A7%C3%A3o", "the fragment of the link");
+			assertEqual(document.querySelector(":target")?.id, "abstra\\u00e7\\u00e3o", ":target finds the element");
+			assert(scrollY > 500, "the page scrolled to the element: " + scrollY);
+			assertEqual(history.length, antes + 1, "one history entry");
+			assertEqual(eventos.join(), "navigate:push:true,navigatesuccess", "the page sees one navigation");
+			document.getElementById("l2").click();
+			await espera(200);
+			assertEqual(scrollY, 0, "an empty fragment goes to the top");
+			assert(location.href.endsWith("/#"), "the address keeps the lone hash: " + location.href);
+			document.getElementById("l3").click();
+			await espera(200);
+			assertEqual(location.hash, "#%41b", "the fragment is not decoded");
+			assertEqual(trocas, 3, "hashchange events");
+			location.href = "#sinc";
+			assertEqual(location.hash, "#sinc", "location.href is synchronous for a fragment");
+			location.replace("#sinc2");
+			assertEqual(location.hash, "#sinc2", "location.replace too");
+		`,
 	}),
 	serverTest({
 		name: "navigation-link-click",
