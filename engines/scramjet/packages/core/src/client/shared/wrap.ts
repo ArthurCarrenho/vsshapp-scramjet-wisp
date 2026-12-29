@@ -272,12 +272,13 @@ export default function (client: ScramjetClient, self: GlobalThis) {
 	// we have to use an IIFE to avoid duplicating side-effects in the getter
 	Object_defineProperty(self, client.config.globals.trysetfn, {
 		value: function (lhs: any, op: string, rhs: any) {
-			if (client.box.locations.has(lhs)) {
-				lhs.href = rhs;
-				return true;
-			}
+			// vssh fork: a atribuição vai pelo `location` do site. O `lhs` é o nativo, que resolveria
+			// um `/busca` contra a origem do motor e levaria um endereço absoluto para fora dele.
+			const dono = client.box.locations.get(lhs);
+			if (!dono) return false;
+			dono.locationProxy.href = op === "+=" ? dono.locationProxy.href + rhs : rhs;
 
-			return false;
+			return true;
 		},
 		writable: false,
 		configurable: false,

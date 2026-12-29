@@ -3,6 +3,7 @@ import { rewriteHtml, rewriteSrcset } from "@rewriters/html";
 import { rewriteUrl, unrewriteBlob, URLMeta } from "@rewriters/url";
 import { ScramjetContext } from "@/shared";
 import { _URL } from "./snapshot";
+import { parseDeclarativeRefresh } from "@/shared/refresh";
 import { sandboxNativo } from "@/shared/caixa";
 import { politicaDoMeta } from "@/fetch/headers";
 import { allowNativo } from "@/shared/permissoes";
@@ -182,10 +183,20 @@ export const htmlRules: {
 		// vssh fork: a CSP de um `<meta http-equiv>` vai ao navegador traduzida por `politicaDoMeta`.
 		// O elemento continua no documento, e `getAttribute("content")` e `.content` devolvem a
 		// política do site. O quadro do Turnstile traz a CSP dele assim e confere que ela vale; sem
-		// ela, o desafio responde `fail`.
+		// ela, o desafio responde `fail`. O endereço de um `refresh` é reescrito.
 		fn: (value, context, meta, attrs) => {
-			if (attrs?.["http-equiv"]?.toLowerCase() !== "content-security-policy")
-				return value;
+			const equiv = attrs?.["http-equiv"]?.toLowerCase();
+			if (equiv === "refresh") {
+				const refresh = parseDeclarativeRefresh(value);
+				if (!refresh?.url) return value;
+
+				return (
+					value.slice(0, refresh.urlStart) +
+					rewriteUrl(refresh.url.trim(), context, meta) +
+					value.slice(refresh.urlEnd)
+				);
+			}
+			if (equiv !== "content-security-policy") return value;
 
 			return politicaDoMeta(value, context.prefix.href, meta.nonce) ?? "";
 		},

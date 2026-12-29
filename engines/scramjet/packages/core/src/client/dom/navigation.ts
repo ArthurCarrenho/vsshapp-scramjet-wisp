@@ -1,7 +1,7 @@
 import { ScramjetClient } from "@client/index";
 import { excecaoDoNavegador } from "@client/shared/excecao";
 import { Reflect_apply, String, _URL } from "@/shared/snapshot";
-import { soOFragmento } from "@/shared/rewriters/url";
+import { caminhoCru, soOFragmento } from "@/shared/rewriters/url";
 
 /**
  * vssh fork: a Navigation API do Chrome, com os endereços do site.
@@ -21,7 +21,7 @@ export default function (client: ScramjetClient, self: Self) {
 			? url
 			: client.unrewriteUrl(String(url));
 
-	manterODocumento(client, self);
+	corrigirNavegacoes(client, self);
 
 	client.Proxy("Navigation.prototype.navigate", {
 		apply(ctx) {
@@ -74,8 +74,11 @@ export default function (client: ScramjetClient, self: Self) {
  * duas páginas. O `navigate` nativo, ouvido antes de qualquer ouvinte do site, troca essa navegação
  * pela do fragmento; ele pega também o `<area>`, o `target` de um quadro e o `src` de um iframe que
  * só muda o `#`. A página ouve só a segunda.
+ *
+ * O mesmo ouvinte leva ao site a navegação que saiu com o endereço cru (ver `caminhoCru`), que
+ * abriria o portal na aba, com a sessão da pessoa.
  */
-function manterODocumento(client: ScramjetClient, self: Self) {
+function corrigirNavegacoes(client: ScramjetClient, self: Self) {
 	const navegacao = (self as any).navigation;
 	if (!navegacao) return;
 
@@ -106,7 +109,11 @@ function manterODocumento(client: ScramjetClient, self: Self) {
 		if ((tipo !== "push" && tipo !== "replace") || evento.destination.sameDocument) return;
 
 		const destino = Reflect_apply(enderecoDe!, Reflect_apply(destinoDe!, evento, []), []);
-		const endereco = soOFragmento(destino, self.location.href, client.context);
+		let endereco = soOFragmento(destino, self.location.href, client.context);
+		if (endereco === null) {
+			const caminho = caminhoCru(destino, client.context);
+			if (caminho !== null) endereco = client.enderecoDaNavegacao(caminho);
+		}
 		if (endereco === null) return;
 
 		evento.stopImmediatePropagation();
