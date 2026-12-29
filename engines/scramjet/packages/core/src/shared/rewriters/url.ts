@@ -345,6 +345,18 @@ export function ehDoMotor(url: URL, context: ScramjetContext): boolean {
 	return prefixoDoEndereco(url.href, context.prefix.href) !== null;
 }
 
+/**
+ * O caminho de um endereço que o navegador resolveu contra a origem do motor, ou `null` para os
+ * outros. Um `/busca` que chega ao navegador sem reescrita, por um caminho que o motor não cobre,
+ * vira um endereço do portal; quem o recebe resolve este caminho contra a base do site.
+ */
+export function caminhoCru(url: string, context: ScramjetContext): string | null {
+	const { href, origin } = context.prefix;
+	if (String_startsWith(url, href) || !String_startsWith(url, origin + "/")) return null;
+
+	return ehDoMotor(new _URL(url), context) ? null : url.slice(origin.length);
+}
+
 export function unrewriteUrl(url: string | URL, context: ScramjetContext) {
 	url = String(url);
 	if (String_startsWith(url, INVALIDO)) return url.slice(INVALIDO.length);

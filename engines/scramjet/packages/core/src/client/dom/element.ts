@@ -16,7 +16,7 @@ import { base64Decode, bytesToBase64 } from "@/shared/util";
 import { rewriteCss, unrewriteCss } from "@rewriters/css";
 import { atributoReescrito, regraDoAtributo, rewriteFragmento, rewriteImportMap, unrewriteHtml } from "@rewriters/html";
 import { rewriteJs } from "@rewriters/js";
-import { rewriteBlob } from "@rewriters/url";
+import { caminhoCru, rewriteBlob } from "@rewriters/url";
 import { SCRAMJETCLIENT } from "@/symbols";
 import { ScramjetClient } from "@client/index";
 import { SCRAMTAG } from "@client/shared/sourcemaps";
@@ -154,6 +154,12 @@ function enderecoDoSite(client: ScramjetClient, nativo: string): string {
 		} catch {
 			return nativo;
 		}
+	}
+	const caminho = typeof nativo === "string" ? caminhoCru(nativo, client.context) : null;
+	if (caminho !== null) {
+		try {
+			return new _URL(caminho, client.meta.base).href;
+		} catch {}
 	}
 
 	return client.unrewriteUrl(nativo);
@@ -333,6 +339,12 @@ export default function (client: ScramjetClient, self: typeof window) {
 		},
 	});
 
+	client.Trap("HTMLMetaElement.prototype.httpEquiv", {
+		set(ctx, valor) {
+			gravarAtributo.call(ctx.this, "http-equiv", valor);
+		},
+	});
+
 	client.Trap("HTMLImageElement.prototype.currentSrc", {
 		get(ctx) {
 			const currentSrc = ctx.get() as string;
@@ -495,6 +507,19 @@ export default function (client: ScramjetClient, self: typeof window) {
 			ctx.args[0] = name;
 			if (value != null) value = String(value);
 			ctx.args[1] = value;
+
+			// O `http-equiv` diz o que o `content` é. O que já está no `<meta>` é reescrito antes de o
+			// navegador ler os dois juntos.
+			if (tagName === "meta" && name.toLowerCase() === "http-equiv") {
+				const conteudo = lerAtributo.call(ctx.this, "content");
+				if (conteudo !== null) {
+					const novo = regraDoAtributo("content", "meta")!.fn(conteudo, client.context, metaDoNo(client, ctx.this), {
+						"http-equiv": String(value),
+					});
+					ctx.fn.call(ctx.this, "content", novo ?? "");
+					ctx.fn.call(ctx.this, "scramjet-attr-content", conteudo);
+				}
+			}
 
 			const ruleList = regraDoAtributo(name, tagName);
 

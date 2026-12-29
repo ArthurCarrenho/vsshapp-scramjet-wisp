@@ -10,7 +10,6 @@ import { sha256Hex } from "@/shared/sha256";
 import { rewriteJs } from "@rewriters/js";
 import { ScramjetContext } from "@/shared";
 import { htmlRules } from "@/shared/htmlRules";
-import { parseDeclarativeRefresh } from "@/shared/refresh";
 import { base64Decode, bytesToBase64 } from "@/shared/util";
 import { Tap } from "@/Tap";
 import { RawHeaders } from "@mercuryworkshop/proxy-transports";
@@ -905,20 +904,6 @@ function traverseParsedHtml(
 				module,
 				posicaoNoDocumento(node.children[0])
 			);
-		}
-	}
-
-	if (node.name === "meta" && node.attribs["http-equiv"] !== undefined) {
-		// A CSP de um `<meta>` é traduzida pela regra de `content` em `htmlRules`.
-		if (node.attribs["http-equiv"].toLowerCase() === "refresh") {
-			const refresh = parseDeclarativeRefresh(node.attribs.content || "");
-			if (refresh && refresh.url !== null && refresh.url.length > 0) {
-				const rewritten = rewriteUrl(refresh.url.trim(), context, meta);
-				node.attribs.content =
-					node.attribs.content.slice(0, refresh.urlStart) +
-					rewritten +
-					node.attribs.content.slice(refresh.urlEnd);
-			}
 		}
 	}
 
