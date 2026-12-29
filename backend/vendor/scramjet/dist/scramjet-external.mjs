@@ -17,6 +17,7 @@ export const {
 	StreamingHtmlRewriter,
 	Tap,
 	atributoReescrito,
+	caminhoCru,
 	consultaDoLocal,
 	cookiesDoSocket,
 	createLocationProxy,
